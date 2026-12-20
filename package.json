@@ -1,6 +1,6 @@
 {
   "name": "silo-backups",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "license": "MIT",
   "description": "Silo: cofre simples de backups que recebe arquivos dos sistemas e guarda os últimos N por cliente.",

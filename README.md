@@ -9,7 +9,7 @@
 
 A small, self-hosted dashboard that receives the backup files of your systems and keeps **the last N of each one**. When a new valid backup arrives, the oldest ones beyond N are deleted automatically.
 
-Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with cron…) who want one simple place of their own to keep backups, without depending on S3, Google Drive or a paid service.
+Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with cron…) who want one simple place of their own to keep backups, without depending on Google Drive or a paid service. If you want, backups can live in an S3 bucket instead of the disk.
 
 > **The panel speaks English, Portuguese and Spanish.** It follows the browser language, and the footer has a switcher. The prompt for agents comes in the same language. Silo was called "Cofre de Backups" up to v1.2.3.
 
@@ -228,6 +228,8 @@ On Coolify or EasyPanel, deploy again. Data lives in the volume and is not affec
 | `ALERT_HOURS` | `26` | Hours without a valid backup until the client is in alert. Each client can have its own deadline. |
 | `STATUS_TOKEN` | (empty) | Enables `GET /api/admin/resumo`, read-only. Empty, the route does not exist. |
 | `TIMEZONE` | `America/Sao_Paulo` | Time zone of the dates shown in the dashboard. |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | (empty) | Keeps backups in an S3-compatible bucket (AWS, Oracle, Cloudflare R2, Backblaze B2, MinIO) instead of the disk. See [Backups in a bucket](#backups-in-a-bucket). |
+| `S3_REGION` | `us-east-1` | Bucket region. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Where clients and backups are kept. |
 | `PORT` | `3000` | HTTP port. With Docker Compose, change the port in the `docker-compose.yml` mapping. |
 
@@ -268,6 +270,12 @@ DATA_DIR/backups/<client>/<date>_<xxxx>__<name>       the backups
 DATA_DIR/backups/<client>/<...>.meta.json             original name, size, status and sha256
 DATA_DIR/tmp/<id>.part and <id>.json                  uploads in progress
 ```
+
+### Backups in a bucket
+
+With the `S3_*` variables set, each backup arrives on disk as usual, is verified and then uploaded to the bucket, under `<client>/<file>`. After that it leaves the disk: `DATA_DIR` keeps only `clientes.json` and the `.meta.json` files. The upload signs the sha256 checked during verification, so the bucket refuses the file if a single byte changes on the way. Retention and the delete button remove it from the bucket, and dashboard downloads come from the bucket.
+
+When you turn the bucket on, backups already on disk are uploaded automatically, one at a time. If the bucket fails, the backup stays on disk and Silo retries every hour. The disk still needs room for the largest backup, since it passes through there before uploading. Use a key that can only reach this bucket. Uploads are a single request, accepted up to 5 GB on AWS and up to 50 GB on Oracle.
 
 To back up Silo itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with it. Without the same secret, tokens keep working, but no longer show in the dashboard.
 

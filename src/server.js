@@ -11,7 +11,8 @@ import { pickLang } from './i18n.js';
 import {
   HttpError, appendChunk, cleanupStaleUploads, completeUpload, listPendingUploads, oneShotUpload, startUpload, uploadStatus,
 } from './uploads.js';
-import { resumePendingVerifications } from './verify.js';
+import { enqueuePendingMoves, resumePendingVerifications } from './verify.js';
+import * as bucket from './s3.js';
 
 // ---------- utilidades HTTP ----------
 
@@ -107,15 +108,32 @@ function sameOrigin(req) {
   } catch { return false; }
 }
 
-async function sendFile(req, res, filePath, downloadName) {
-  const st = await fsp.stat(filePath);
-  const total = st.size;
-  const headers = {
+function downloadHeaders(downloadName) {
+  return {
     'Content-Type': 'application/octet-stream',
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'no-store',
     'Content-Disposition': `attachment; filename="${downloadName.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
   };
+}
+
+// Repassa o arquivo do bucket sem passar pelo disco; o Range vai direto para o bucket.
+async function sendFromBucket(req, res, key, downloadName) {
+  const range = /^bytes=\d*-\d*$/.test(String(req.headers.range || '')) ? req.headers.range : undefined;
+  const up = await bucket.getObject(key, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', range });
+  const headers = downloadHeaders(downloadName);
+  for (const h of ['content-length', 'content-range']) if (up.headers[h]) headers[h.replace(/\b\w/g, (c) => c.toUpperCase())] = up.headers[h];
+  res.writeHead(up.statusCode, headers);
+  if (req.method === 'HEAD' || up.statusCode === 416) { up.resume(); return res.end(); }
+  up.on('error', () => res.destroy());
+  req.on('close', () => up.destroy());
+  up.pipe(res);
+}
+
+async function sendFile(req, res, filePath, downloadName) {
+  const st = await fsp.stat(filePath);
+  const total = st.size;
+  const headers = downloadHeaders(downloadName);
   let start = 0;
   let end = total - 1;
   let status = 200;
@@ -318,6 +336,7 @@ async function handlePanel(req, res, url) {
     const file = decodePart(m[2]);
     let meta;
     try { meta = await store.readMeta(m[1], file); } catch { throw new HttpError(404, 'Backup não encontrado.'); }
+    if (meta.bucket) return sendFromBucket(req, res, store.objectKey(m[1], file), meta.originalName || file);
     return sendFile(req, res, store.backupPath(m[1], file), meta.originalName || file);
   }
 
@@ -382,7 +401,11 @@ export async function start() {
   await store.init();
   await resumePendingVerifications();
   await cleanupStaleUploads();
-  setInterval(() => cleanupStaleUploads().catch((e) => console.error(e)), 3600_000).unref();
+  await enqueuePendingMoves();
+  setInterval(() => {
+    cleanupStaleUploads().catch((e) => console.error(e));
+    enqueuePendingMoves().catch((e) => console.error(e));
+  }, 3600_000).unref();
   const server = createServer();
   server.listen(config.port, () => console.log(`Silo ouvindo na porta ${config.port} (dados em ${config.dataDir})`));
   // No container o Node é o PID 1 e ignora SIGTERM sem handler: o deploy esperava 30 s e matava à força.

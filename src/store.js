@@ -1,10 +1,12 @@
 // Clientes ficam em DATA_DIR/clientes.json; backups ficam em DATA_DIR/backups/<cliente>/.
 // Cada backup tem um arquivo irmão "<nome>.meta.json" com nome original, tamanho, status e sha256.
+// Com bucket (S3_BUCKET), o arquivo sobe depois de verificado e sai do disco; o meta fica, com bucket: true.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
+import * as bucket from './s3.js';
 
 export const dirs = {
   get backups() { return path.join(config.dataDir, 'backups'); },
@@ -197,6 +199,7 @@ export function deleteClient(id) {
   return serialized(async () => {
     const list = await listClients();
     if (!list.some((c) => c.id === id)) throw new Error('Cliente não encontrado.');
+    for (const b of await listBackups(id)) if (b.bucket) await bucket.deleteObject(objectKey(id, b.file));
     await writeJson(dirs.clientsFile, list.filter((c) => c.id !== id));
     await fsp.rm(clientDir(id), { recursive: true, force: true });
   });
@@ -216,6 +219,11 @@ export function backupPath(clientId, file) {
   return path.join(clientDir(clientId), file);
 }
 
+export function objectKey(clientId, file) {
+  backupPath(clientId, file); // valida os nomes
+  return `${clientId}/${file}`;
+}
+
 export async function readMeta(clientId, file) {
   return readJson(backupPath(clientId, file) + META);
 }
@@ -232,9 +240,10 @@ export async function listBackups(clientId) {
     if (err.code === 'ENOENT') return [];
     throw err;
   }
+  // Backups no bucket só têm o meta no disco.
+  const files = new Set(names.filter((n) => !n.endsWith('.tmp')).map((n) => (n.endsWith(META) ? n.slice(0, -META.length) : n)));
   const out = [];
-  for (const name of names) {
-    if (name.endsWith(META) || name.endsWith('.tmp')) continue;
+  for (const name of files) {
     try {
       const meta = await readMeta(clientId, name);
       out.push({ file: name, ...meta });
@@ -249,6 +258,8 @@ export async function listBackups(clientId) {
 
 export async function deleteBackup(clientId, file) {
   const p = backupPath(clientId, file);
+  const meta = await readJson(p + META).catch(() => null);
+  if (meta?.bucket) await bucket.deleteObject(objectKey(clientId, file));
   await fsp.rm(p, { force: true });
   await fsp.rm(p + META, { force: true });
 }
@@ -281,6 +292,27 @@ export function applyRetention(clientId) {
     }
     if (removed.length) console.log(`[retenção] ${clientId}: apagados ${removed.join(', ')}`);
     return removed;
+  });
+}
+
+// Sobe um backup já verificado para o bucket e tira do disco. Se o backup foi apagado enquanto subia,
+// apaga também a cópia do bucket, para não sobrar arquivo sem dono.
+export async function moveToBucket(clientId, file) {
+  const p = backupPath(clientId, file);
+  const meta = await readMeta(clientId, file);
+  if (meta.bucket || !meta.sha256) return false;
+  const { size } = await fsp.stat(p);
+  await bucket.putFile(objectKey(clientId, file), p, size, meta.sha256);
+  return serialized(async () => {
+    const current = await readMeta(clientId, file).catch(() => null);
+    if (!current) {
+      await bucket.deleteObject(objectKey(clientId, file));
+      return false;
+    }
+    current.bucket = true;
+    await writeMeta(clientId, file, current);
+    await fsp.rm(p, { force: true });
+    return true;
   });
 }
 

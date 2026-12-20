@@ -9,7 +9,7 @@
 
 Un panel pequeño y autoalojado que recibe los archivos de backup de tus sistemas y guarda **los últimos N de cada uno**. Cuando llega un backup nuevo y válido, los más antiguos que pasan de N se borran solos.
 
-Hecho para quien tiene algunos sistemas funcionando (en un VPS, Coolify, EasyPanel, Vercel con cron…) y quiere un lugar único, simple y propio para guardar los backups, sin depender de S3, Google Drive ni de un servicio de pago.
+Hecho para quien tiene algunos sistemas funcionando (en un VPS, Coolify, EasyPanel, Vercel con cron…) y quiere un lugar único, simple y propio para guardar los backups, sin depender de Google Drive ni de un servicio de pago. Si quieres, los backups pueden quedar en un bucket S3 en lugar del disco.
 
 > **El panel está en español, inglés y portugués.** Sigue el idioma del navegador y tiene un selector en el pie de página. El prompt para agentes sale en el mismo idioma. Silo se llamaba "Cofre de Backups" hasta la v1.2.3.
 
@@ -228,6 +228,8 @@ En Coolify o EasyPanel, haz un nuevo deploy. Los datos quedan en el volumen y no
 | `ALERT_HOURS` | `26` | Horas sin backup válido hasta que el cliente entra en alerta. Cada cliente puede tener su propio plazo. |
 | `STATUS_TOKEN` | (vacío) | Habilita `GET /api/admin/resumo`, solo lectura. Vacío, la ruta no existe. |
 | `TIMEZONE` | `America/Sao_Paulo` | Zona horaria de las fechas que muestra el panel. |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | (vacío) | Guarda los backups en un bucket compatible con S3 (AWS, Oracle, Cloudflare R2, Backblaze B2, MinIO) en lugar del disco. Mira [Backups en un bucket](#backups-en-un-bucket). |
+| `S3_REGION` | `us-east-1` | Región del bucket. |
 | `DATA_DIR` | `./data` (`/data` en Docker) | Dónde quedan los clientes y los backups. |
 | `PORT` | `3000` | Puerto HTTP. Con Docker Compose, cambia el puerto en el mapeo del `docker-compose.yml`. |
 
@@ -268,6 +270,12 @@ DATA_DIR/backups/<cliente>/<fecha>_<xxxx>__<nombre>   los backups
 DATA_DIR/backups/<cliente>/<...>.meta.json            nombre original, tamaño, estado y sha256
 DATA_DIR/tmp/<id>.part y <id>.json                    subidas en curso
 ```
+
+### Backups en un bucket
+
+Con las variables `S3_*` definidas, cada backup llega al disco como siempre, se verifica y luego sube al bucket, en la ruta `<cliente>/<archivo>`. Después sale del disco: en el `DATA_DIR` quedan solo el `clientes.json` y los `.meta.json`. La subida firma el sha256 comprobado en la verificación, así que el bucket rechaza el archivo si cambia un solo byte en el camino. La retención y el botón de borrar lo eliminan del bucket, y la descarga en el panel viene del bucket.
+
+Al activar el bucket, los backups que ya estaban en el disco suben solos, uno por vez. Si el bucket falla, el backup queda en el disco y Silo lo intenta de nuevo cada hora. El disco todavía necesita espacio para el backup más grande, porque pasa por ahí antes de subir. Usa una clave que solo acceda a ese bucket. La subida se hace en una sola petición, aceptada hasta 5 GB en AWS y hasta 50 GB en Oracle.
 
 Para hacer backup del propio Silo, copia el `DATA_DIR` y guarda el `SESSION_SECRET` junto. Sin el mismo secreto, los tokens siguen funcionando, pero ya no aparecen en el panel.
 
