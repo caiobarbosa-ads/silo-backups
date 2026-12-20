@@ -56,7 +56,7 @@ export async function startUpload(client, body) {
   const size = Number(body?.size);
   if (!Number.isSafeInteger(size) || size < 0) throw new HttpError(400, 'Informe "size" (tamanho em bytes).');
   const disk = await diskUsage();
-  if (disk && disk.free < size) throw new HttpError(507, 'O disco do cofre não tem espaço para este backup.');
+  if (disk && disk.free < size) throw new HttpError(507, 'O disco do Silo não tem espaço para este backup.');
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString();
   const info = {
@@ -95,7 +95,7 @@ export async function appendChunk(client, id, offsetParam, req) {
     const after = await sizeOf(partPath(id));
     if (diskFull) {
       await fsp.truncate(partPath(id), current);
-      throw new HttpError(507, 'O disco do cofre está cheio.', { offset: current });
+      throw new HttpError(507, 'O disco do Silo está cheio.', { offset: current });
     }
     if (after > info.size) {
       await fsp.truncate(partPath(id), current);
@@ -136,7 +136,7 @@ export async function oneShotUpload(client, query, req) {
     await pipeline(req, fs.createWriteStream(tmp));
   } catch (err) {
     await fsp.rm(tmp, { force: true });
-    if (err.code === 'ENOSPC') throw new HttpError(507, 'O disco do cofre está cheio.');
+    if (err.code === 'ENOSPC') throw new HttpError(507, 'O disco do Silo está cheio.');
     throw new HttpError(400, 'A conexão caiu antes de terminar o envio.');
   }
   const size = await sizeOf(tmp);

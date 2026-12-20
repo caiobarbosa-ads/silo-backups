@@ -11,8 +11,8 @@ import { enviarBackup } from '../cliente/enviar-backup.mjs';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const IMAGE = process.env.E2E_DOCKER || '';
-const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-e2e-dados-'));
-const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-e2e-origem-'));
+const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-e2e-dados-'));
+const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-e2e-origem-'));
 const PORT = 3917;
 const PROXY = process.env.E2E_URL || '';
 const BASE = PROXY || `http://127.0.0.1:${PORT}`;

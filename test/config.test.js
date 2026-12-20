@@ -9,7 +9,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 
 function validate(env) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cofre-config-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-config-'));
   const code = `import('./src/config.js').then(({ validateConfig }) => { validateConfig(); console.log('ok'); })
     .catch((e) => { console.log('erro: ' + e.message); });`;
   const clean = { ...process.env };

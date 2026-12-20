@@ -29,7 +29,7 @@ export async function init() {
     if (!fs.existsSync(dirs.clientsFile)) await writeJson(dirs.clientsFile, []);
   } catch (err) {
     if (err.code === 'EACCES' || err.code === 'EPERM') {
-      throw new Error(`Sem permissão para gravar em ${config.dataDir}. No Docker, o cofre roda como o usuário node (uid 1000): `
+      throw new Error(`Sem permissão para gravar em ${config.dataDir}. No Docker, o Silo roda como o usuário node (uid 1000): `
         + 'se o volume é uma pasta do servidor, rode "sudo chown -R 1000:1000 <pasta>".');
     }
     throw err;

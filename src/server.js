@@ -384,7 +384,7 @@ export async function start() {
   await cleanupStaleUploads();
   setInterval(() => cleanupStaleUploads().catch((e) => console.error(e)), 3600_000).unref();
   const server = createServer();
-  server.listen(config.port, () => console.log(`Cofre de Backups ouvindo na porta ${config.port} (dados em ${config.dataDir})`));
+  server.listen(config.port, () => console.log(`Silo ouvindo na porta ${config.port} (dados em ${config.dataDir})`));
   // No container o Node é o PID 1 e ignora SIGTERM sem handler: o deploy esperava 30 s e matava à força.
   // Sair na hora é seguro: os JSON são gravados com rename, uploads em pedaços retomam e a
   // verificação interrompida recomeça no próximo início.

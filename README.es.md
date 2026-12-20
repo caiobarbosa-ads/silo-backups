@@ -1,21 +1,21 @@
-# Cofre de Backups
+# Silo
 
 [English](README.md) · [Português](README.pt-BR.md) · **Español**
 
-[![Pruebas](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
+[![Pruebas](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
-![Panel del Cofre de Backups con la lista de clientes, alertas y uso del disco](docs/img/es/painel.png)
+![Panel de Silo con la lista de clientes, alertas y uso del disco](docs/img/es/painel.png)
 
 Un panel pequeño y autoalojado que recibe los archivos de backup de tus sistemas y guarda **los últimos N de cada uno**. Cuando llega un backup nuevo y válido, los más antiguos que pasan de N se borran solos.
 
 Hecho para quien tiene algunos sistemas funcionando (en un VPS, Coolify, EasyPanel, Vercel con cron…) y quiere un lugar único, simple y propio para guardar los backups, sin depender de S3, Google Drive ni de un servicio de pago.
 
-> **El panel está en español, inglés y portugués.** Sigue el idioma del navegador y tiene un selector en el pie de página. El prompt para agentes sale en el mismo idioma. "Cofre de Backups" significa "Bóveda de Backups".
+> **El panel está en español, inglés y portugués.** Sigue el idioma del navegador y tiene un selector en el pie de página. El prompt para agentes sale en el mismo idioma. Silo se llamaba "Cofre de Backups" hasta la v1.2.3.
 
 - **Cero dependencias**: Node puro, sin base de datos y sin build. Los clientes quedan en un JSON y los backups en el disco.
 - **Sin límite de tamaño**: la subida va en partes y continúa donde se detuvo si la conexión se cae. Ya se usó con backups de varios GB.
-- **Integridad verificada**: el cofre calcula el sha256 de cada backup y lo compara con el que envió el sistema. Un backup corrupto no cuenta para la retención, así que nunca desplaza a los buenos.
+- **Integridad verificada**: Silo calcula el sha256 de cada backup y lo compara con el que envió el sistema. Un backup corrupto no cuenta para la retención, así que nunca desplaza a los buenos.
 - **Retención segura**: nunca borra backups válidos mientras no haya N válidos. Los corruptos también se limitan a los N más recientes, para que un sistema con problemas no llene el disco. Bajar el N muestra qué backups se irán y pide confirmación.
 - **Alertas de retraso**: si un sistema pasa el plazo sin enviar un backup válido, o envía uno corrupto, aparece como **Atrasado** o **Dañado** en el panel y la ruta `/status` responde 503 para tu monitor (Uptime Kuma, UptimeRobot…).
 - **Un token por sistema**: cada cliente envía con su propio token y solo ve sus propias subidas.
@@ -24,17 +24,17 @@ Hecho para quien tiene algunos sistemas funcionando (en un VPS, Coolify, EasyPan
 ## Cómo funciona
 
 ```
- tu sistema ──(genera el backup)──> enviar-backup.mjs ──HTTPS, en partes──> Cofre de Backups
+ tu sistema ──(genera el backup)──> enviar-backup.mjs ──HTTPS, en partes──> Silo
                                                                                  │
                                                       verifica el sha256, guarda los últimos N
                                                       y borra los más antiguos
 ```
 
-1. Instalas el cofre en un servidor y creas un **cliente** para cada sistema en el panel.
+1. Instalas Silo en un servidor y creas un **cliente** para cada sistema en el panel.
 2. Cada cliente recibe un **token**. El sistema usa ese token para enviar los archivos.
-3. El cofre verifica cada archivo y aplica la retención. Sigues todo y descargas los backups desde el panel.
+3. Silo verifica cada archivo y aplica la retención. Sigues todo y descargas los backups desde el panel.
 
-El cofre **no genera** el backup: recibe el archivo que generó tu sistema (un `pg_dump`, un `.tar.gz` con los archivos subidos etc.). El prompt de la página del cliente orienta al agente para crear esa parte también.
+Silo **no genera** el backup: recibe el archivo que generó tu sistema (un `pg_dump`, un `.tar.gz` con los archivos subidos etc.). El prompt de la página del cliente orienta al agente para crear esa parte también.
 
 > **Dónde instalarlo:** de preferencia en una máquina distinta de la que ejecuta tus sistemas. Un backup guardado en el mismo servidor protege contra un error en la base de datos, pero no contra la pérdida del servidor entero.
 
@@ -53,16 +53,16 @@ Sin Node, usa `openssl rand -hex 32`.
 ### Opción 1: Docker Compose
 
 ```bash
-git clone https://github.com/caiobarbosa-ads/cofre-backups-publico.git cofre-backups
-cd cofre-backups
+git clone https://github.com/caiobarbosa-ads/silo-backups.git silo-backups
+cd silo-backups
 cp .env.example .env
 ```
 
-Edita el `.env` y completa `ADMIN_PASSWORD` (al menos 12 caracteres) y `SESSION_SECRET`. Después levanta el cofre:
+Edita el `.env` y completa `ADMIN_PASSWORD` (al menos 12 caracteres) y `SESSION_SECRET`. Después levanta Silo:
 
 ```bash
 docker compose up -d --build
-docker compose logs -f   # debe aparecer "Cofre de Backups ouvindo na porta 3000"
+docker compose logs -f   # debe aparecer "Silo ouvindo na porta 3000"
 ```
 
 El panel abre en `http://localhost:3000`. El puerto queda atado a `127.0.0.1` a propósito, para que el panel no quede expuesto en internet sin HTTPS. Para acceder desde fuera, sigue [Publicar con HTTPS](#publicar-con-https).
@@ -94,7 +94,7 @@ Los datos quedan en `./data`. Para ejecutarlo como servicio, usa systemd, pm2 o 
 
 ## Publicar con HTTPS
 
-**No expongas el cofre sin HTTPS**: la contraseña del panel y los tokens viajan en todas las peticiones. Pon un proxy delante y define `TRUST_PROXY=1` y `PUBLIC_URL` en el `.env`.
+**No expongas Silo sin HTTPS**: la contraseña del panel y los tokens viajan en todas las peticiones. Pon un proxy delante y define `TRUST_PROXY=1` y `PUBLIC_URL` en el `.env`.
 
 El proxy debe aceptar cuerpos de al menos 16 MB (el tamaño de cada parte) y reenviar la cabecera `X-Forwarded-Proto`.
 
@@ -142,7 +142,7 @@ Coolify y EasyPanel ya lo hacen con su Traefik. Solo recuerda que el Traefik de 
 
 ## Conectar un sistema
 
-La forma más fácil es el helper `cliente/enviar-backup.mjs` (sin dependencias, Node 18+). El propio cofre sirve el archivo en `/cliente/enviar-backup.mjs`:
+La forma más fácil es el helper `cliente/enviar-backup.mjs` (sin dependencias, Node 18+). El propio Silo sirve el archivo en `/cliente/enviar-backup.mjs`:
 
 ```bash
 curl -o enviar-backup.mjs https://backups.tudominio.com/cliente/enviar-backup.mjs
@@ -161,7 +161,7 @@ await enviarBackup('/ruta/backup.dump', {
 });
 ```
 
-El helper envía en partes, reintenta con esperas crecientes cuando fallan la red o el cofre y verifica el sha256 al final. Guarda `BACKUP_URL` y `BACKUP_TOKEN` en variables de entorno, nunca en el código.
+El helper envía en partes, reintenta con esperas crecientes cuando fallan la red o Silo y verifica el sha256 al final. Guarda `BACKUP_URL` y `BACKUP_TOKEN` en variables de entorno, nunca en el código.
 
 Para programarlo, usa lo que ofrezca la plataforma del sistema: el cron del servidor, una tarea programada de Coolify, un endpoint llamado por [cron-job.org](https://cron-job.org) etc.
 
@@ -175,7 +175,7 @@ curl -T backup.dump -H "Authorization: Bearer bk_..." "https://backups.tudominio
 
 Úsalo solo para archivos que suben en menos de 1 minuto, porque proxies como Traefik cortan las peticiones largas.
 
-> **Consejo:** si el sistema corre en el mismo servidor que el cofre, usa la dirección interna del contenedor (red Docker) como `BACKUP_URL`. Es más rápido y no pasa por el proxy.
+> **Consejo:** si el sistema corre en el mismo servidor que Silo, usa la dirección interna del contenedor (red Docker) como `BACKUP_URL`. Es más rápido y no pasa por el proxy.
 
 ## Alertas y monitoreo
 
@@ -194,7 +194,7 @@ Solo informa la cantidad; los nombres quedan en el panel.
 
 El panel también funciona en el celular:
 
-<img src="docs/img/es/celular.png" alt="Panel del Cofre de Backups en el celular" width="300">
+<img src="docs/img/es/celular.png" alt="Panel de Silo en el celular" width="300">
 
 ## Restaurar un backup
 
@@ -220,8 +220,8 @@ En Coolify o EasyPanel, haz un nuevo deploy. Los datos quedan en el volumen y no
 | Variable | Por defecto | Qué hace |
 |---|---|---|
 | `ADMIN_PASSWORD` | (obligatoria) | Contraseña del panel, con al menos 12 caracteres en producción. Cambiarla cierra todas las sesiones abiertas. |
-| `SESSION_SECRET` | (obligatoria en Docker) | Firma el login y protege los tokens guardados. Fuera de Docker, sin ella, el cofre usa un valor aleatorio: el login se cae y los tokens desaparecen del panel en cada reinicio. |
-| `PUBLIC_URL` | deducido de la petición | Dirección pública del cofre, usada en el prompt y en los ejemplos. Recomendado en producción. |
+| `SESSION_SECRET` | (obligatoria en Docker) | Firma el login y protege los tokens guardados. Fuera de Docker, sin ella, Silo usa un valor aleatorio: el login se cae y los tokens desaparecen del panel en cada reinicio. |
+| `PUBLIC_URL` | deducido de la petición | Dirección pública de Silo, usada en el prompt y en los ejemplos. Recomendado en producción. |
 | `TRUST_PROXY` | desactivado | Actívalo (`1`) detrás de un proxy, para que el límite de intentos de login use la IP real. Sin proxy, déjalo desactivado. |
 | `CHUNK_SIZE_MB` | `16` | Tamaño de cada parte de la subida. Cada parte debe subir antes del tiempo límite del proxy. |
 | `STALE_UPLOAD_HOURS` | `48` | Las subidas detenidas por más tiempo que esto se descartan. |
@@ -240,7 +240,7 @@ Todas las rutas usan la cabecera `Authorization: Bearer <token del cliente>`.
 | GET | `/api/ping` | Prueba el token. Devuelve `{ ok, client, keep, chunkSize }`. |
 | POST | `/api/uploads` | Inicia una subida `{ filename, size, sha256? }` y devuelve `{ id, offset, size, chunkSize }`. |
 | PUT | `/api/uploads/:id?offset=N` | Envía los bytes a partir de N (cuerpo crudo, `application/octet-stream`) y devuelve `{ id, offset, size }`. |
-| GET | `/api/uploads/:id` | Hasta dónde recibió el cofre, para continuar: `{ id, offset, size, chunkSize }`. |
+| GET | `/api/uploads/:id` | Hasta dónde recibió Silo, para continuar: `{ id, offset, size, chunkSize }`. |
 | POST | `/api/uploads/:id/complete` | Concluye `{ sha256? }` y devuelve `{ file, size, status }`. El backup entra como "verificando" y pasa a "válido" o "corrompido" (corrupto). Después, el `id` deja de existir (404). |
 | PUT o POST | `/api/upload?filename=x&sha256=y` | Subida directa en una sola petición. |
 
@@ -258,7 +258,7 @@ Dos rutas no usan el token del cliente:
 | `404` | Subida no encontrada (id equivocado, de otro cliente, ya concluida o descartada por inactividad) |
 | `409` | Offset equivocado (el cuerpo trae `{ offset }` con la posición correcta), parte ya en curso o subida incompleta al concluir |
 | `413` | Cuerpo JSON de más de 64 KB. Si aparece al enviar las partes, quien rechaza es el proxy (ver Nginx arriba) |
-| `507` | Disco del cofre sin espacio |
+| `507` | Disco de Silo sin espacio |
 
 ## Estructura en el disco
 
@@ -269,7 +269,7 @@ DATA_DIR/backups/<cliente>/<...>.meta.json            nombre original, tamaño, 
 DATA_DIR/tmp/<id>.part y <id>.json                    subidas en curso
 ```
 
-Para hacer backup del propio cofre, copia el `DATA_DIR` y guarda el `SESSION_SECRET` junto. Sin el mismo secreto, los tokens siguen funcionando, pero ya no aparecen en el panel.
+Para hacer backup del propio Silo, copia el `DATA_DIR` y guarda el `SESSION_SECRET` junto. Sin el mismo secreto, los tokens siguen funcionando, pero ya no aparecen en el panel.
 
 ## Seguridad
 
@@ -277,9 +277,9 @@ Para hacer backup del propio cofre, copia el `DATA_DIR` y guarda el `SESSION_SEC
 - Los tokens se validan por su hash sha256. Se guarda una copia cifrada (AES-256-GCM, clave derivada del `SESSION_SECRET`) para que el panel pueda mostrar el token otra vez.
 - Los formularios del panel rechazan envíos que vienen de otros sitios, y las páginas no se pueden abrir dentro de iframes.
 - El panel envía una Content-Security-Policy estricta: solo se ejecuta el script del propio panel (permitido por su hash) y nada se carga desde fuera. Detrás de HTTPS, también envía HSTS.
-- Los backups se guardan tal como llegan. Si tienen datos sensibles, **cifra el archivo antes de enviarlo** (por ejemplo con `age` o `gpg`). Así, ni quien tenga acceso al servidor del cofre puede leerlo.
+- Los backups se guardan tal como llegan. Si tienen datos sensibles, **cifra el archivo antes de enviarlo** (por ejemplo con `age` o `gpg`). Así, ni quien tenga acceso al servidor de Silo puede leerlo.
 - El helper `/cliente/enviar-backup.mjs` es público a propósito: no tiene ningún secreto.
-- ¿Encontraste una falla de seguridad? No abras un issue público: usa el [reporte privado de vulnerabilidades](https://github.com/caiobarbosa-ads/cofre-backups-publico/security/advisories/new) de GitHub.
+- ¿Encontraste una falla de seguridad? No abras un issue público: usa el [reporte privado de vulnerabilidades](https://github.com/caiobarbosa-ads/silo-backups/security/advisories/new) de GitHub.
 
 ## Desarrollo
 

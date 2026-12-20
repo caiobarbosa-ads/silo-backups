@@ -1,21 +1,21 @@
-# Cofre de Backups
+# Silo
 
 **English** · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-[![Tests](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/cofre-backups-publico/actions/workflows/test.yml)
+[![Tests](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Cofre de Backups dashboard with the client list, alerts and disk usage](docs/img/en/painel.png)
+![Silo dashboard with the client list, alerts and disk usage](docs/img/en/painel.png)
 
 A small, self-hosted dashboard that receives the backup files of your systems and keeps **the last N of each one**. When a new valid backup arrives, the oldest ones beyond N are deleted automatically.
 
 Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with cron…) who want one simple place of their own to keep backups, without depending on S3, Google Drive or a paid service.
 
-> **The panel speaks English, Portuguese and Spanish.** It follows the browser language, and the footer has a switcher. The prompt for agents comes in the same language. "Cofre de Backups" means "Backup Vault".
+> **The panel speaks English, Portuguese and Spanish.** It follows the browser language, and the footer has a switcher. The prompt for agents comes in the same language. Silo was called "Cofre de Backups" up to v1.2.3.
 
 - **Zero dependencies**: plain Node, no database and no build step. Clients live in a JSON file and backups on disk.
 - **No size limit**: uploads go in chunks and resume where they stopped if the connection drops. Already used with backups of several GB.
-- **Integrity checked**: the vault computes the sha256 of each backup and compares it with the one the system sent. A corrupted backup does not count toward retention, so it never pushes out the good ones.
+- **Integrity checked**: Silo computes the sha256 of each backup and compares it with the one the system sent. A corrupted backup does not count toward retention, so it never pushes out the good ones.
 - **Safe retention**: valid backups are never deleted until there are N valid ones. Corrupted ones are also capped at the N most recent, so a broken system cannot fill the disk. Lowering N shows which backups will go and asks for confirmation.
 - **Late-backup alerts**: if a system goes past its deadline without a valid backup, or sends a corrupted one, it shows as **Overdue** or **Corrupted** in the dashboard and the `/status` route answers 503 for your monitor (Uptime Kuma, UptimeRobot…).
 - **One token per system**: each client uploads with its own token and only sees its own uploads.
@@ -24,17 +24,17 @@ Made for people running a few systems (on a VPS, Coolify, EasyPanel, Vercel with
 ## How it works
 
 ```
- your system ──(makes the backup)──> enviar-backup.mjs ──HTTPS, in chunks──> Cofre de Backups
+ your system ──(makes the backup)──> enviar-backup.mjs ──HTTPS, in chunks──> Silo
                                                                                   │
                                                        checks the sha256, keeps the last N
                                                        and deletes the oldest
 ```
 
-1. You run the vault on a server and create a **client** for each system in the dashboard.
+1. You run Silo on a server and create a **client** for each system in the dashboard.
 2. Each client gets a **token**. The system uses that token to send its files.
-3. The vault checks each file and applies retention. You follow everything and download backups from the dashboard.
+3. Silo checks each file and applies retention. You follow everything and download backups from the dashboard.
 
-The vault **does not make** the backup: it receives the file your system made (a `pg_dump`, a `.tar.gz` with uploads etc.). The prompt on the client page guides the agent to build that part too.
+Silo **does not make** the backup: it receives the file your system made (a `pg_dump`, a `.tar.gz` with uploads etc.). The prompt on the client page guides the agent to build that part too.
 
 > **Where to install:** preferably on a different machine from the one running your systems. A backup kept on the same server protects against a database mistake, but not against losing the whole server.
 
@@ -53,16 +53,16 @@ Without Node, use `openssl rand -hex 32`.
 ### Option 1: Docker Compose
 
 ```bash
-git clone https://github.com/caiobarbosa-ads/cofre-backups-publico.git cofre-backups
-cd cofre-backups
+git clone https://github.com/caiobarbosa-ads/silo-backups.git silo-backups
+cd silo-backups
 cp .env.example .env
 ```
 
-Edit `.env` and fill in `ADMIN_PASSWORD` (at least 12 characters) and `SESSION_SECRET`. Then start the vault:
+Edit `.env` and fill in `ADMIN_PASSWORD` (at least 12 characters) and `SESSION_SECRET`. Then start Silo:
 
 ```bash
 docker compose up -d --build
-docker compose logs -f   # should show "Cofre de Backups ouvindo na porta 3000"
+docker compose logs -f   # should show "Silo ouvindo na porta 3000"
 ```
 
 The dashboard opens at `http://localhost:3000`. The port is bound to `127.0.0.1` on purpose, so the dashboard is not exposed to the internet without HTTPS. To reach it from outside, see [Publishing with HTTPS](#publishing-with-https).
@@ -94,7 +94,7 @@ Data goes to `./data`. To run it as a service, use systemd, pm2 or your system's
 
 ## Publishing with HTTPS
 
-**Do not expose the vault without HTTPS**: the dashboard password and the tokens travel in every request. Put a proxy in front and set `TRUST_PROXY=1` and `PUBLIC_URL` in `.env`.
+**Do not expose Silo without HTTPS**: the dashboard password and the tokens travel in every request. Put a proxy in front and set `TRUST_PROXY=1` and `PUBLIC_URL` in `.env`.
 
 The proxy must accept bodies of at least 16 MB (the size of each chunk) and forward the `X-Forwarded-Proto` header.
 
@@ -142,7 +142,7 @@ Coolify and EasyPanel already do this with their Traefik. Just remember that Coo
 
 ## Connecting a system
 
-The easiest way is the `cliente/enviar-backup.mjs` helper (no dependencies, Node 18+). The vault itself serves the file at `/cliente/enviar-backup.mjs`:
+The easiest way is the `cliente/enviar-backup.mjs` helper (no dependencies, Node 18+). Silo itself serves the file at `/cliente/enviar-backup.mjs`:
 
 ```bash
 curl -o enviar-backup.mjs https://backups.yourdomain.com/cliente/enviar-backup.mjs
@@ -161,7 +161,7 @@ await enviarBackup('/path/backup.dump', {
 });
 ```
 
-The helper sends in chunks, retries with growing waits when the network or the vault fail, and checks the sha256 at the end. Keep `BACKUP_URL` and `BACKUP_TOKEN` in environment variables, never in code.
+The helper sends in chunks, retries with growing waits when the network or Silo fails, and checks the sha256 at the end. Keep `BACKUP_URL` and `BACKUP_TOKEN` in environment variables, never in code.
 
 To schedule it, use what the system's platform offers: the server's cron, a Coolify scheduled task, an endpoint called by [cron-job.org](https://cron-job.org) etc.
 
@@ -175,7 +175,7 @@ curl -T backup.dump -H "Authorization: Bearer bk_..." "https://backups.yourdomai
 
 Use this only for files that upload in less than 1 minute, because proxies like Traefik cut long requests.
 
-> **Tip:** if the system runs on the same server as the vault, use the container's internal address (Docker network) as `BACKUP_URL`. It is faster and skips the proxy.
+> **Tip:** if the system runs on the same server as Silo, use the container's internal address (Docker network) as `BACKUP_URL`. It is faster and skips the proxy.
 
 ## Alerts and monitoring
 
@@ -194,7 +194,7 @@ Want to build your own dashboard? Set `STATUS_TOKEN` and call `GET /api/admin/re
 
 The dashboard also works on phones:
 
-<img src="docs/img/en/celular.png" alt="Cofre de Backups dashboard on a phone" width="300">
+<img src="docs/img/en/celular.png" alt="Silo dashboard on a phone" width="300">
 
 ## Restoring a backup
 
@@ -220,8 +220,8 @@ On Coolify or EasyPanel, deploy again. Data lives in the volume and is not affec
 | Variable | Default | What it does |
 |---|---|---|
 | `ADMIN_PASSWORD` | (required) | Dashboard password, at least 12 characters in production. Changing it signs out every open session. |
-| `SESSION_SECRET` | (required in Docker) | Signs the login and protects the stored tokens. Outside Docker, without it, the vault uses a random value: the login drops and tokens disappear from the dashboard on every restart. |
-| `PUBLIC_URL` | taken from the request | Public address of the vault, used in the prompt and examples. Recommended in production. |
+| `SESSION_SECRET` | (required in Docker) | Signs the login and protects the stored tokens. Outside Docker, without it, Silo uses a random value: the login drops and tokens disappear from the dashboard on every restart. |
+| `PUBLIC_URL` | taken from the request | Public address of Silo, used in the prompt and examples. Recommended in production. |
 | `TRUST_PROXY` | off | Turn on (`1`) behind a proxy, so the login attempt limit uses the real IP. Without a proxy, leave it off. |
 | `CHUNK_SIZE_MB` | `16` | Size of each upload chunk. Each chunk must upload before the proxy's time limit. |
 | `STALE_UPLOAD_HOURS` | `48` | Uploads idle for longer than this are discarded. |
@@ -240,7 +240,7 @@ All routes use the `Authorization: Bearer <client token>` header.
 | GET | `/api/ping` | Tests the token. Returns `{ ok, client, keep, chunkSize }`. |
 | POST | `/api/uploads` | Starts an upload `{ filename, size, sha256? }` and returns `{ id, offset, size, chunkSize }`. |
 | PUT | `/api/uploads/:id?offset=N` | Sends bytes from N (raw body, `application/octet-stream`) and returns `{ id, offset, size }`. |
-| GET | `/api/uploads/:id` | How far the vault has received, to resume: `{ id, offset, size, chunkSize }`. |
+| GET | `/api/uploads/:id` | How far Silo has received, to resume: `{ id, offset, size, chunkSize }`. |
 | POST | `/api/uploads/:id/complete` | Completes `{ sha256? }` and returns `{ file, size, status }`. The backup enters as "verificando" (checking) and becomes "válido" or "corrompido" (corrupted). After that, the `id` no longer exists (404). |
 | PUT or POST | `/api/upload?filename=x&sha256=y` | Direct upload in a single request. |
 
@@ -258,7 +258,7 @@ Two routes do not use the client token:
 | `404` | Upload not found (wrong id, another client's, already completed or discarded for inactivity) |
 | `409` | Wrong offset (the body has `{ offset }` with the right position), chunk already in progress, or incomplete upload on completion |
 | `413` | JSON body over 64 KB. If it shows up while sending chunks, the proxy is the one refusing (see Nginx above) |
-| `507` | Vault disk is out of space |
+| `507` | Silo disk is out of space |
 
 ## On-disk layout
 
@@ -269,7 +269,7 @@ DATA_DIR/backups/<client>/<...>.meta.json             original name, size, statu
 DATA_DIR/tmp/<id>.part and <id>.json                  uploads in progress
 ```
 
-To back up the vault itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with it. Without the same secret, tokens keep working, but no longer show in the dashboard.
+To back up Silo itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with it. Without the same secret, tokens keep working, but no longer show in the dashboard.
 
 ## Security
 
@@ -277,9 +277,9 @@ To back up the vault itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with 
 - Tokens are checked by their sha256 hash. An encrypted copy (AES-256-GCM, key derived from `SESSION_SECRET`) is kept so the dashboard can show the token again.
 - Dashboard forms refuse submissions from other sites, and pages cannot be opened inside iframes.
 - The dashboard sends a strict Content-Security-Policy: only the dashboard's own script runs (allowed by its hash) and nothing loads from outside. Behind HTTPS, it also sends HSTS.
-- Backups are stored as they arrive. If they hold sensitive data, **encrypt the file before sending** (for example with `age` or `gpg`). That way, not even someone with access to the vault's server can read it.
+- Backups are stored as they arrive. If they hold sensitive data, **encrypt the file before sending** (for example with `age` or `gpg`). That way, not even someone with access to Silo's server can read it.
 - The `/cliente/enviar-backup.mjs` helper is public on purpose: it holds no secret.
-- Found a security issue? Do not open a public issue: use GitHub's [private vulnerability reporting](https://github.com/caiobarbosa-ads/cofre-backups-publico/security/advisories/new).
+- Found a security issue? Do not open a public issue: use GitHub's [private vulnerability reporting](https://github.com/caiobarbosa-ads/silo-backups/security/advisories/new).
 
 ## Development
 

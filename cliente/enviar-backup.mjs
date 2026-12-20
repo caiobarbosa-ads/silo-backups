@@ -1,4 +1,4 @@
-// Envia um arquivo de backup para o Cofre de Backups, em pedaços e com retomada.
+// Envia um arquivo de backup para o Silo, em pedaços e com retomada.
 // Sem dependências (Node 18+). Copie este arquivo para o seu sistema.
 //
 // Como CLI:
@@ -36,7 +36,7 @@ export async function enviarBackup(arquivo, { url, token, nome, tentativas = 10,
     return data;
   }
 
-  // Erro de rede ou 5xx (cofre reiniciando, proxy) vale nova tentativa; 4xx não.
+  // Erro de rede ou 5xx (Silo reiniciando, proxy) vale nova tentativa; 4xx não.
   const temporario = (err) => !err.status || err.status >= 500;
   async function insistir(fn) {
     for (let falhas = 0; ; ) {
@@ -101,7 +101,7 @@ export async function enviarBackup(arquivo, { url, token, nome, tentativas = 10,
       try {
         return await api('POST', `/api/uploads/${up.id}/complete`, { json: { sha256 } });
       } catch (err) {
-        // 404 numa nova tentativa: a anterior chegou ao cofre e só a resposta se perdeu.
+        // 404 numa nova tentativa: a anterior chegou ao Silo e só a resposta se perdeu.
         if (err.status === 404 && falhas > 0) return { status: 'verificando' };
         throw err;
       }
@@ -127,7 +127,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       if (pct !== ultimo) { ultimo = pct; process.stdout.write(`\rEnviando... ${pct}%`); }
     },
   }).then(
-    (r) => { console.log(`\nEnviado: ${r.file || 'recebido pelo cofre'} (sha256 ${r.sha256})`); },
+    (r) => { console.log(`\nEnviado: ${r.file || 'recebido pelo Silo'} (sha256 ${r.sha256})`); },
     (err) => { console.error(`\nFalhou: ${err.message}`); process.exit(1); },
   );
 }

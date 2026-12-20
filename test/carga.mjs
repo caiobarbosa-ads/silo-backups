@@ -30,8 +30,8 @@ const check = (name, ok, extra = '') => { results.push({ name, ok }); console.lo
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-carga-'));
-const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-carga-origem-'));
+const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-carga-'));
+const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-carga-origem-'));
 const ENV = { DATA_DIR: DATA, PORT: String(PORT), ADMIN_PASSWORD: PASS, SESSION_SECRET: 'z'.repeat(64), CHUNK_SIZE_MB: '4' };
 
 let srv;
@@ -162,7 +162,7 @@ try {
   else console.log('(memória não medida: só no Linux)');
 
   // Quando a resposta do "abrir envio" se perde, o sistema abre outro: o primeiro fica vazio e a limpeza
-  // de uploads abandonados (STALE_UPLOAD_HOURS, testada em cofre.test.js) apaga depois. Nada mais pode sobrar.
+  // de uploads abandonados (STALE_UPLOAD_HOURS, testada em silo.test.js) apaga depois. Nada mais pode sobrar.
   const tmp = path.join(DATA, 'tmp');
   const leftovers = [];
   for (const f of await fsp.readdir(tmp)) {

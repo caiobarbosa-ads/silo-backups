@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cofre-fotos-'));
+const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'silo-fotos-'));
 const PASSWORD = 'senha-de-exemplo-123456';
 Object.assign(process.env, {
   DATA_DIR: dataDir, ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: 'exemplo', PUBLIC_URL: 'https://backups.exemplo.com',
@@ -60,7 +60,7 @@ const chrome = process.env.CHROME || [
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ].find((p) => existsSync(p));
 if (!chrome) throw new Error('Chrome não encontrado: defina CHROME com o caminho do executável.');
-const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'cofre-chrome-'));
+const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'silo-chrome-'));
 const proc = spawn(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0',
   `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wsUrl = await new Promise((resolve, reject) => {

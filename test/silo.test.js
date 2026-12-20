@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'cofre-test-'));
+const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'silo-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.ADMIN_PASSWORD = 'senha-teste';
 process.env.SESSION_SECRET = 'segredo-teste';
@@ -511,11 +511,11 @@ test('formulário vindo do PUBLIC_URL é aceito mesmo se o proxy tirar a porta d
   const { config } = await import('../src/config.js');
   const login = await fetch(`${base}/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password: 'senha-teste' }) });
   const cookie = login.headers.get('set-cookie').split(';')[0];
-  const post = (origin) => fetch(`${base}/clientes`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, host: 'cofre.exemplo' }, body: new URLSearchParams({ name: 'Via proxy', keep: '2' }) });
+  const post = (origin) => fetch(`${base}/clientes`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, host: 'silo.exemplo' }, body: new URLSearchParams({ name: 'Via proxy', keep: '2' }) });
   const antes = config.publicUrl;
-  config.publicUrl = 'https://cofre.exemplo:8443';
+  config.publicUrl = 'https://silo.exemplo:8443';
   try {
-    assert.equal((await post('https://cofre.exemplo:8443')).status, 303);
+    assert.equal((await post('https://silo.exemplo:8443')).status, 303);
     assert.equal((await post('https://outro.exemplo:8443')).status, 403);
   } finally { config.publicUrl = antes; }
 });

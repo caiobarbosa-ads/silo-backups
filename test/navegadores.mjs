@@ -23,7 +23,7 @@ const check = (name, ok, extra = '') => { results.push({ name, ok }); console.lo
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-nav-'));
+const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-nav-'));
 const srv = spawn(process.execPath, ['src/server.js'], {
   cwd: REPO, stdio: 'ignore',
   env: { ...process.env, DATA_DIR: DATA, PORT: String(PORT), ADMIN_PASSWORD: PASS, SESSION_SECRET: 'y'.repeat(64) },

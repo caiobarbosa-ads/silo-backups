@@ -17,7 +17,7 @@ export const config = {
   alertHours: Math.max(1, Number(process.env.ALERT_HOURS) || 26),
   // Libera GET /api/admin/resumo (só leitura) para painéis externos. Vazio = a rota não existe.
   statusToken: process.env.STATUS_TOKEN || '',
-  // Endereço público do cofre (ex.: https://backups.seudominio.com), usado no prompt e nos exemplos.
+  // Endereço público do Silo (ex.: https://backups.seudominio.com), usado no prompt e nos exemplos.
   // Sem ele, o endereço é deduzido dos cabeçalhos da requisição.
   publicUrl: String(process.env.PUBLIC_URL || '').trim().replace(/\/+$/, ''),
   // Só confie no X-Forwarded-For quando houver um proxy na frente (Traefik, Caddy, Nginx).
@@ -35,7 +35,7 @@ export function validateConfig() {
   }
   if (config.adminPassword.length < 12) {
     if (config.production) throw new Error('ADMIN_PASSWORD precisa ter pelo menos 12 caracteres.');
-    console.warn('[aviso] ADMIN_PASSWORD tem menos de 12 caracteres. Em produção (NODE_ENV=production) o cofre não inicia assim.');
+    console.warn('[aviso] ADMIN_PASSWORD tem menos de 12 caracteres. Em produção (NODE_ENV=production) o Silo não inicia assim.');
   }
   if (config.publicUrl && !/^https?:\/\/[^/]+/.test(config.publicUrl)) {
     throw new Error('PUBLIC_URL precisa começar com https:// (ex.: https://backups.seudominio.com).');

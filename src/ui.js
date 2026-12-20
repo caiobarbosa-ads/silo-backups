@@ -226,7 +226,7 @@ document.addEventListener('click',async e=>{
 export const SCRIPT_HASH = `sha256-${crypto.createHash('sha256').update(SCRIPT).digest('base64')}`;
 
 // Rodapé: crédito discreto (código aberto, MIT) e a troca de idioma.
-const foot = () => `<footer class="foot"><span>Cofre de Backups · ${t('código aberto (MIT)')} · ${t('feito por')} <a href="https://github.com/caiobarbosa-ads/cofre-backups-publico">Caio Barbosa</a></span>
+const foot = () => `<footer class="foot"><span>Silo · ${t('código aberto (MIT)')} · ${t('feito por')} <a href="https://github.com/caiobarbosa-ads/silo-backups">Caio Barbosa</a></span>
 <nav class="langs" aria-label="${t('Idioma')}">${Object.keys(LANGS).map((k) => `<a href="/idioma/${k}" lang="${LANGS[k]}" hreflang="${LANGS[k]}"${k === L ? ' aria-current="true"' : ''}>${LANG_NAMES[k]}</a>`).join('')}</nav></footer>`;
 
 function layout(title, body, { loggedIn = true } = {}) {
@@ -234,8 +234,8 @@ function layout(title, body, { loggedIn = true } = {}) {
 <meta name="robots" content="noindex,nofollow">
 <link rel="preload" href="/fonts/inter-tight-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" href="${FAVICON}"><meta name="theme-color" content="#f5f5f7">
-<title>${esc(title)} · Cofre de Backups</title><style>${CSS}</style></head><body>
-${loggedIn ? `<header class="nav"><div class="in"><a class="lockup" href="/">${LOGO}Cofre de Backups</a>
+<title>${esc(title)} · Silo</title><style>${CSS}</style></head><body>
+${loggedIn ? `<header class="nav"><div class="in"><a class="lockup" href="/">${LOGO}Silo</a>
 <form method="post" action="/logout" class="inline"><button class="btn sec sm" type="submit">${t('Sair')}</button></form></div></header>
 <main>${body}</main>${foot()}` : body}
 <script>${SCRIPT}</script>
@@ -245,7 +245,7 @@ ${loggedIn ? `<header class="nav"><div class="in"><a class="lockup" href="/">${L
 // Títulos com ponto final.
 const period = (t) => (/[.!?]$|^\d+$/.test(t) ? t : `${t}.`);
 
-function hero(title, { back, eyebrow = 'Cofre de Backups', lead } = {}) {
+function hero(title, { back, eyebrow = 'Silo', lead } = {}) {
   return `<header class="hero">${back ? `<a class="eyebrow" href="/">${t('‹ Clientes')}</a>` : `<span class="eyebrow">${esc(eyebrow)}</span>`}
 <h1>${esc(period(title))}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</header>`;
 }
@@ -260,7 +260,7 @@ export function loginPage(error, lang = 'pt') {
   L = lang;
   return layout(t('Entrar'), `<main class="login">
 <div class="rise">${LOGO}</div>
-<h1>Cofre de Backups.</h1><p class="lead">${t('Entre com a senha do painel.')}</p>
+<h1>Silo.</h1><p class="lead">${t('Entre com a senha do painel.')}</p>
 ${error ? `<div class="alert">${esc(t(error))}</div>` : ''}
 <form method="post" action="/login">
 <label>${t('Senha')}<input class="control" type="password" name="password" autofocus required autocomplete="current-password"></label>
@@ -308,23 +308,23 @@ export function connectPrompt(args) {
 }
 
 const PROMPT = {};
-PROMPT.pt = ({ client, token, baseUrl }) => `Implemente o envio automático de backups deste sistema para o meu Cofre de Backups.
+PROMPT.pt = ({ client, token, baseUrl }) => `Implemente o envio automático de backups deste sistema para o meu Silo.
 
-## Dados do cofre
+## Dados do Silo
 - URL: ${baseUrl}
 - Token deste cliente: ${token}
-- Cliente no cofre: ${client.name} (${client.id})
-- O cofre guarda os últimos ${client.keep} backups válidos deste cliente e apaga os mais antigos sozinho. Não implemente rotação do lado de cá.
+- Cliente no Silo: ${client.name} (${client.id})
+- O Silo guarda os últimos ${client.keep} backups válidos deste cliente e apaga os mais antigos sozinho. Não implemente rotação do lado de cá.
 
 Guarde a URL e o token em variáveis de ambiente (BACKUP_URL e BACKUP_TOKEN), nunca no código nem no git. Se o projeto tiver .env.example, documente as duas lá sem o valor real.
 
 ## O que fazer
 1. Descubra como este sistema gera backup hoje. Se ainda não gera, crie a geração: banco de dados (PostgreSQL: pg_dump -Fc; MySQL: mysqldump | gzip; SQLite: .backup), arquivos enviados pelos usuários e qualquer estado persistente. Junte tudo num arquivo só (.tar.gz, por exemplo) se houver mais de uma parte.
-2. Depois que o arquivo for gerado, envie para o cofre (veja abaixo).
+2. Depois que o arquivo for gerado, envie para o Silo (veja abaixo).
 3. Agende para rodar todo dia (cron, agendador do framework ou tarefa agendada da plataforma onde o sistema roda).
 4. Registre em log o início, o fim, o tamanho e qualquer erro. Se o envio falhar, tente de novo algumas vezes com espera crescente.
 5. Apague o arquivo temporário local só depois do envio confirmado.
-6. Teste com um backup real e confirme que ele aparece como "válido" no painel do cofre.
+6. Teste com um backup real e confirme que ele aparece como "válido" no painel do Silo.
 
 ## Como enviar
 ### Se o projeto tem Node 18+ (recomendado)
@@ -347,7 +347,7 @@ Ou pela linha de comando: BACKUP_URL=... BACKUP_TOKEN=... node enviar-backup.mjs
 Todas as requisições levam o cabeçalho Authorization: Bearer <BACKUP_TOKEN>.
 1. POST ${baseUrl}/api/uploads com JSON {"filename": "backup.tar.gz", "size": <bytes>, "sha256": "<hex, opcional>"}. A resposta traz {"id", "offset", "chunkSize"}.
 2. Envie o arquivo em pedaços de chunkSize bytes: PUT ${baseUrl}/api/uploads/<id>?offset=<posição> com os bytes crus no corpo (Content-Type: application/octet-stream). Se responder 409, o corpo traz {"offset"} com a posição certa: continue dali.
-3. Se a conexão cair, GET ${baseUrl}/api/uploads/<id> devolve até onde o cofre já recebeu.
+3. Se a conexão cair, GET ${baseUrl}/api/uploads/<id> devolve até onde o Silo já recebeu.
 4. No fim, POST ${baseUrl}/api/uploads/<id>/complete com {"sha256": "<hex do arquivo inteiro>"}.
 Cada requisição precisa terminar em menos de 60 segundos (proxies como o Traefik do Coolify cortam requisições mais longas), por isso não mande o arquivo inteiro numa requisição só.
 
@@ -355,23 +355,23 @@ Cada requisição precisa terminar em menos de 60 segundos (proxies como o Traef
   curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/ping
 Deve responder {"ok":true,"client":"${client.id}",...}.`;
 
-PROMPT.en = ({ client, token, baseUrl }) => `Implement automatic backup uploads from this system to my Cofre de Backups (backup vault).
+PROMPT.en = ({ client, token, baseUrl }) => `Implement automatic backup uploads from this system to my Silo backup server.
 
-## Vault details
+## Silo details
 - URL: ${baseUrl}
 - Token for this client: ${token}
-- Client in the vault: ${client.name} (${client.id})
-- The vault keeps the last ${client.keep} valid backups for this client and deletes older ones on its own. Do not implement rotation on this side.
+- Client in Silo: ${client.name} (${client.id})
+- Silo keeps the last ${client.keep} valid backups for this client and deletes older ones on its own. Do not implement rotation on this side.
 
 Store the URL and the token in environment variables (BACKUP_URL and BACKUP_TOKEN), never in the code or in git. If the project has a .env.example, document both there without the real value.
 
 ## What to do
 1. Find out how this system creates backups today. If it doesn't yet, create them: database (PostgreSQL: pg_dump -Fc; MySQL: mysqldump | gzip; SQLite: .backup), files uploaded by users and any persistent state. Bundle everything into a single file (.tar.gz, for example) if there is more than one part.
-2. Once the file is created, send it to the vault (see below).
+2. Once the file is created, send it to Silo (see below).
 3. Schedule it to run every day (cron, the framework's scheduler or a scheduled task on the platform where the system runs).
 4. Log the start, the end, the size and any error. If the upload fails, retry a few times with increasing delays.
 5. Delete the local temporary file only after the upload is confirmed.
-6. Test with a real backup and confirm it shows up as "valid" in the vault's panel.
+6. Test with a real backup and confirm it shows up as "valid" in Silo's panel.
 
 ## How to send
 ### If the project has Node 18+ (recommended)
@@ -394,7 +394,7 @@ Or from the command line: BACKUP_URL=... BACKUP_TOKEN=... node enviar-backup.mjs
 Every request carries the header Authorization: Bearer <BACKUP_TOKEN>.
 1. POST ${baseUrl}/api/uploads with JSON {"filename": "backup.tar.gz", "size": <bytes>, "sha256": "<hex, optional>"}. The response has {"id", "offset", "chunkSize"}.
 2. Send the file in chunks of chunkSize bytes: PUT ${baseUrl}/api/uploads/<id>?offset=<position> with the raw bytes in the body (Content-Type: application/octet-stream). If it answers 409, the body has {"offset"} with the right position: continue from there.
-3. If the connection drops, GET ${baseUrl}/api/uploads/<id> returns how much the vault has already received.
+3. If the connection drops, GET ${baseUrl}/api/uploads/<id> returns how much Silo has already received.
 4. At the end, POST ${baseUrl}/api/uploads/<id>/complete with {"sha256": "<hex of the whole file>"}.
 Each request must finish in under 60 seconds (proxies such as Coolify's Traefik cut longer requests), so don't send the whole file in a single request.
 
@@ -402,23 +402,23 @@ Each request must finish in under 60 seconds (proxies such as Coolify's Traefik 
   curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/ping
 It should answer {"ok":true,"client":"${client.id}",...}.`;
 
-PROMPT.es = ({ client, token, baseUrl }) => `Implementa el envío automático de backups de este sistema a mi Cofre de Backups (bóveda de backups).
+PROMPT.es = ({ client, token, baseUrl }) => `Implementa el envío automático de backups de este sistema a mi Silo.
 
-## Datos de la bóveda
+## Datos de Silo
 - URL: ${baseUrl}
 - Token de este cliente: ${token}
-- Cliente en la bóveda: ${client.name} (${client.id})
-- La bóveda guarda los últimos ${client.keep} backups válidos de este cliente y borra los más antiguos automáticamente. No implementes rotación de este lado.
+- Cliente en Silo: ${client.name} (${client.id})
+- Silo guarda los últimos ${client.keep} backups válidos de este cliente y borra los más antiguos automáticamente. No implementes rotación de este lado.
 
 Guarda la URL y el token en variables de entorno (BACKUP_URL y BACKUP_TOKEN), nunca en el código ni en git. Si el proyecto tiene .env.example, documenta las dos ahí sin el valor real.
 
 ## Qué hacer
 1. Averigua cómo genera backups este sistema hoy. Si todavía no los genera, crea la generación: base de datos (PostgreSQL: pg_dump -Fc; MySQL: mysqldump | gzip; SQLite: .backup), archivos subidos por los usuarios y cualquier estado persistente. Junta todo en un solo archivo (.tar.gz, por ejemplo) si hay más de una parte.
-2. Cuando el archivo esté generado, envíalo a la bóveda (ver abajo).
+2. Cuando el archivo esté generado, envíalo a Silo (ver abajo).
 3. Prográmalo para que se ejecute todos los días (cron, el programador del framework o una tarea programada de la plataforma donde corre el sistema).
 4. Registra en el log el inicio, el fin, el tamaño y cualquier error. Si el envío falla, reinténtalo algunas veces con espera creciente.
 5. Borra el archivo temporal local solo después de confirmar el envío.
-6. Prueba con un backup real y confirma que aparece como "válido" en el panel de la bóveda.
+6. Prueba con un backup real y confirma que aparece como "válido" en el panel de Silo.
 
 ## Cómo enviar
 ### Si el proyecto tiene Node 18+ (recomendado)
@@ -441,7 +441,7 @@ O por línea de comandos: BACKUP_URL=... BACKUP_TOKEN=... node enviar-backup.mjs
 Todas las solicitudes llevan el encabezado Authorization: Bearer <BACKUP_TOKEN>.
 1. POST ${baseUrl}/api/uploads con JSON {"filename": "backup.tar.gz", "size": <bytes>, "sha256": "<hex, opcional>"}. La respuesta trae {"id", "offset", "chunkSize"}.
 2. Envía el archivo en partes de chunkSize bytes: PUT ${baseUrl}/api/uploads/<id>?offset=<posición> con los bytes crudos en el cuerpo (Content-Type: application/octet-stream). Si responde 409, el cuerpo trae {"offset"} con la posición correcta: sigue desde ahí.
-3. Si se cae la conexión, GET ${baseUrl}/api/uploads/<id> devuelve hasta dónde ya recibió la bóveda.
+3. Si se cae la conexión, GET ${baseUrl}/api/uploads/<id> devuelve hasta dónde ya recibió Silo.
 4. Al final, POST ${baseUrl}/api/uploads/<id>/complete con {"sha256": "<hex del archivo completo>"}.
 Cada solicitud tiene que terminar en menos de 60 segundos (proxies como el Traefik de Coolify cortan las solicitudes más largas), por eso no envíes el archivo entero en una sola solicitud.
 
