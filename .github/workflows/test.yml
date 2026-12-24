@@ -101,7 +101,7 @@ jobs:
         with:
           node-version: 24
       - name: Instala o Playwright e o axe-core (só para o teste)
-        run: npm i --no-save --no-audit --no-fund playwright@1 axe-core@4
+        run: npm i --no-save --no-audit --no-fund playwright@1.66.1 axe-core@4
       - name: Instala os navegadores
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Painel no computador e no celular, com acessibilidade

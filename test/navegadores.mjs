@@ -1,6 +1,6 @@
 // Usa o painel como uma pessoa, em Chromium, Firefox e WebKit (o motor do Safari), no computador e no celular.
 // Também confere a acessibilidade com o axe-core. Precisa do Playwright, que NÃO é dependência do projeto:
-//   npm i --no-save playwright axe-core && npx playwright install chromium firefox webkit
+//   npm i --no-save playwright@1.66.1 axe-core && npx playwright install chromium firefox webkit
 //   node test/navegadores.mjs            (ou NAVEGADORES=firefox node test/navegadores.mjs)
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
