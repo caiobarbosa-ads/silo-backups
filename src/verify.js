@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { applyRetention, backupPath, listBackups, listClients, moveToBucket, readMeta, writeMeta } from './store.js';
+import { applyRetention, backupPath, listBackups, listClients, moveToBucket, readMeta, waiting, writeMeta } from './store.js';
 import { bucketEnabled } from './s3.js';
 
 const queue = [];
@@ -64,7 +64,7 @@ const logMoveError = (clientId, file) => (err) => {
 // Sobe para o bucket os backups verificados que ainda estão no disco (os antigos, ao ligar o bucket,
 // e os que falharam antes).
 export async function enqueuePendingMoves() {
-  if (!bucketEnabled()) return;
+  if (!bucketEnabled() || waiting) return;
   for (const c of await listClients()) {
     for (const b of await listBackups(c.id)) {
       if (!b.bucket && b.sha256 && b.status !== 'verificando') enqueueVerify(c.id, b.file, true);
@@ -74,6 +74,7 @@ export async function enqueuePendingMoves() {
 
 // Ao iniciar, retoma backups que ficaram "verificando" porque o processo reiniciou.
 export async function resumePendingVerifications() {
+  if (waiting) return;
   for (const c of await listClients()) {
     for (const b of await listBackups(c.id)) {
       if (b.status === 'verificando') enqueueVerify(c.id, b.file);

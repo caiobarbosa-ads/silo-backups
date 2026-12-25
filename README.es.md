@@ -260,12 +260,14 @@ Dos rutas no usan el token del cliente:
 | `404` | Subida no encontrada (id equivocado, de otro cliente, ya concluida o descartada por inactividad) |
 | `409` | Offset equivocado (el cuerpo trae `{ offset }` con la posición correcta), parte ya en curso o subida incompleta al concluir |
 | `413` | Cuerpo JSON de más de 64 KB. Si aparece al enviar las partes, quien rechaza es el proxy (ver Nginx arriba) |
+| `503` | Silo no tiene la lista de clientes y espera la elección en el panel, u otro Silo tomó el control del bucket (mira [Si se pierde el servidor](#si-se-pierde-el-servidor)). Inténtalo más tarde |
 | `507` | Disco de Silo sin espacio |
 
 ## Estructura en el disco
 
 ```
 DATA_DIR/clientes.json                                clientes, retención, hash y token cifrado
+DATA_DIR/instalacao.json                              identificador de esta instalación (solo con bucket)
 DATA_DIR/backups/<cliente>/<fecha>_<xxxx>__<nombre>   los backups
 DATA_DIR/backups/<cliente>/<...>.meta.json            nombre original, tamaño, estado y sha256
 DATA_DIR/tmp/<id>.part y <id>.json                    subidas en curso
@@ -277,7 +279,20 @@ Con las variables `S3_*` definidas, cada backup llega al disco como siempre, se 
 
 Al activar el bucket, los backups que ya estaban en el disco suben solos, uno por vez. Si el bucket falla, el backup queda en el disco y Silo lo intenta de nuevo cada hora. El disco todavía necesita espacio para el backup más grande, porque pasa por ahí antes de subir. Usa una clave que solo acceda a ese bucket. La subida se hace en una sola petición, aceptada hasta 5 GB en AWS y hasta 50 GB en Oracle.
 
-Para hacer backup del propio Silo, copia el `DATA_DIR` y guarda el `SESSION_SECRET` junto. Sin el mismo secreto, los tokens siguen funcionando, pero ya no aparecen en el panel.
+#### Si se pierde el servidor
+
+Con el bucket activado, Silo también guarda su propia lista (clientes, tokens como hash y cifrados, y los datos de cada backup que ya está en el bucket) en `_silo/estado.json`, y la actualiza con cada cambio. Si falla al guardarla, el panel avisa y Silo lo intenta de nuevo cada hora.
+
+En un servidor nuevo, usa las mismas variables `S3_*` y el mismo `SESSION_SECRET` y entra en el panel. Sin el `clientes.json` en el disco, Silo pregunta:
+
+- **Recuperar la lista**: muestra cuántos sistemas tiene y cuándo se guardó. Los sistemas vuelven a enviar con los mismos tokens.
+- **Empezar de cero**: abre vacío y guarda la lista anterior en el bucket como `_silo/estado-<fecha>.json`.
+
+Hasta que elijas, Silo no graba nada en el bucket, responde `503` a los envíos (el helper lo reintenta durante unos minutos) y `/status` también responde `503`. Una instalación nueva con bucket pasa por la misma pantalla.
+
+Cada instalación tiene su propio identificador, en `DATA_DIR/instalacao.json` y en la lista del bucket. Elegir cualquiera de las opciones hace que la instalación nueva tome el control del bucket. Si un Silo antiguo sigue encendido, lo nota antes de grabar, borrar o recibir un backup, se detiene solo, responde `503` y avisa en el panel. Copiar el `DATA_DIR` entero copia también el identificador: no enciendas dos copias a la vez.
+
+Sin bucket, haz backup del propio Silo copiando el `DATA_DIR`. En ambos casos, guarda el `SESSION_SECRET`: sin el mismo secreto, los tokens siguen funcionando, pero ya no aparecen en el panel.
 
 ## Seguridad
 

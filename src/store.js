@@ -1,6 +1,7 @@
 // Clientes ficam em DATA_DIR/clientes.json; backups ficam em DATA_DIR/backups/<cliente>/.
 // Cada backup tem um arquivo irmão "<nome>.meta.json" com nome original, tamanho, status e sha256.
 // Com bucket (S3_BUCKET), o arquivo sobe depois de verificado e sai do disco; o meta fica, com bucket: true.
+// A lista (clientes e metas) também é copiada para o bucket em _silo/estado.json, para sobreviver à perda do disco.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -12,9 +13,20 @@ export const dirs = {
   get backups() { return path.join(config.dataDir, 'backups'); },
   get tmp() { return path.join(config.dataDir, 'tmp'); },
   get clientsFile() { return path.join(config.dataDir, 'clientes.json'); },
+  get idFile() { return path.join(config.dataDir, 'instalacao.json'); },
 };
 
 const META = '.meta.json';
+const STATE_KEY = '_silo/estado.json'; // nenhum id de cliente tem "_", então não colide com os backups
+
+// Há bucket, mas falta o clientes.json: nada é gravado nem recebido até escolherem no painel entre
+// recuperar a lista e começar do zero.
+export let waiting = false;
+
+// Identificador desta instalação, no disco e na lista do bucket. Se o do bucket for outro, outro Silo
+// assumiu: este para de gravar, apagar e receber. `displaced` guarda quando a lista do outro foi salva.
+let installId = null;
+export let displaced = null;
 
 // Mutex simples: as operações que alteram estado rodam uma de cada vez.
 let chain = Promise.resolve();
@@ -28,7 +40,16 @@ export async function init() {
   try {
     await fsp.mkdir(dirs.backups, { recursive: true });
     await fsp.mkdir(dirs.tmp, { recursive: true });
-    if (!fs.existsSync(dirs.clientsFile)) await writeJson(dirs.clientsFile, []);
+    waiting = false;
+    if (!fs.existsSync(dirs.clientsFile)) {
+      if (bucket.bucketEnabled()) waiting = true;
+      else await writeJson(dirs.clientsFile, []);
+    }
+    displaced = null;
+    if (!waiting && bucket.bucketEnabled()) {
+      if (!fs.existsSync(dirs.idFile)) await writeJson(dirs.idFile, crypto.randomUUID());
+      installId = await readJson(dirs.idFile);
+    }
   } catch (err) {
     if (err.code === 'EACCES' || err.code === 'EPERM') {
       throw new Error(`Sem permissão para gravar em ${config.dataDir}. No Docker, o Silo roda como o usuário node (uid 1000): `
@@ -36,6 +57,7 @@ export async function init() {
     }
     throw err;
   }
+  saveState();
 }
 
 export async function readJson(file) {
@@ -121,7 +143,113 @@ function cleanName(value) {
   return name;
 }
 
+// ---------- lista no bucket ----------
+
+export let stateError = null; // último erro ao salvar a lista, para o painel avisar
+let dirty = false;
+let saving = null;
+
+// Salva a lista em segundo plano, sem segurar quem chamou. Mudanças durante um envio viram um envio só
+// depois dele. Se falhar, tenta de novo na próxima mudança, a cada hora e ao iniciar.
+export function saveState() {
+  if (waiting || !bucket.bucketEnabled()) return;
+  dirty = true;
+  saving ??= saveLoop();
+}
+
+async function saveLoop() {
+  while (dirty) {
+    dirty = false;
+    try {
+      await checkOwner();
+      await bucket.putText(STATE_KEY, JSON.stringify({ owner: installId, ...await serialized(currentState) }));
+      stateError = null;
+    } catch (err) {
+      stateError = err.message;
+      console.error('[bucket] a lista de clientes não foi salva:', err.message);
+      break;
+    }
+  }
+  saving = null;
+}
+
+// Só entram backups que já estão no bucket: os que ainda estão no disco se perdem com ele, e um backup
+// que não existe mais contaria como válido na retenção.
+async function currentState() {
+  const clients = await listClients();
+  const backups = {};
+  for (const c of clients) backups[c.id] = (await listBackups(c.id)).filter((b) => b.bucket);
+  return { savedAt: new Date().toISOString(), clients, backups };
+}
+
+// null = o bucket respondeu que não existe lista. Qualquer outra falha é erro.
+export async function readState() {
+  const raw = await bucket.getText(STATE_KEY);
+  if (raw === null) return null;
+  let state;
+  try { state = JSON.parse(raw); } catch { /* cai no erro abaixo */ }
+  if (!Array.isArray(state?.clients) || !state.backups || !state.savedAt) throw new Error('A lista guardada no bucket está ilegível.');
+  return state;
+}
+
+// Falha se outro Silo assumiu o bucket ou se não deu para conferir. Sem lista no bucket, ninguém assumiu ainda.
+// shortcut: entre conferir e gravar há milissegundos em que o outro pode assumir; se o bucket passar a
+// garantir gravação condicional (If-Match) em todos os provedores, trocar por ela.
+export async function checkOwner() {
+  if (waiting || !bucket.bucketEnabled()) return;
+  const state = await readState();
+  displaced = state && state.owner !== installId ? state.savedAt : null;
+  if (displaced) throw new Error('Outro Silo assumiu este bucket.');
+}
+
+async function deleteFromBucket(key) {
+  await checkOwner();
+  await bucket.deleteObject(key);
+}
+
+// Esta instalação passa a ser a dona do bucket, com um identificador novo. O clientes.json vai por
+// último: se algo falhar no meio, a pergunta volta.
+async function takeOver({ clients, backups }) {
+  const id = crypto.randomUUID();
+  await bucket.putText(STATE_KEY, JSON.stringify({ owner: id, savedAt: new Date().toISOString(), clients, backups }));
+  await writeJson(dirs.idFile, id);
+  await writeJson(dirs.clientsFile, clients);
+  installId = id;
+  waiting = false;
+}
+
+export function recoverState() {
+  return serialized(async () => {
+    if (!waiting) return;
+    const state = await readState();
+    if (!state) throw new Error('Nenhuma lista no bucket.');
+    for (const c of state.clients) {
+      await fsp.mkdir(clientDir(c.id), { recursive: true });
+      // Restos no disco: o que estava no bucket e saiu da lista já foi apagado de lá.
+      for (const b of await listBackups(c.id)) if (b.bucket) await fsp.rm(backupPath(c.id, b.file) + META, { force: true });
+      for (const { file, ...meta } of state.backups[c.id] || []) await writeMeta(c.id, file, meta);
+    }
+    await takeOver(state);
+    console.log(`[lista] recuperada do bucket: ${state.clients.length} clientes`);
+  });
+}
+
+export function startFromScratch() {
+  return serialized(async () => {
+    if (!waiting) return;
+    const old = await bucket.getText(STATE_KEY);
+    if (old !== null) await bucket.putText(`_silo/estado-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, old);
+    await takeOver({ clients: [], backups: {} });
+    console.log('[lista] começando do zero');
+  });
+}
+
 // ---------- clientes ----------
+
+async function writeClients(list) {
+  await writeJson(dirs.clientsFile, list);
+  saveState();
+}
 
 export async function listClients() {
   return readJson(dirs.clientsFile);
@@ -158,7 +286,7 @@ export function createClient({ name, keep }) {
       createdAt: new Date().toISOString(),
     };
     list.push(client);
-    await writeJson(dirs.clientsFile, list);
+    await writeClients(list);
     await fsp.mkdir(clientDir(id), { recursive: true });
     return { client, token };
   });
@@ -177,7 +305,7 @@ export async function updateClient(id, { name, keep, alertHours }) {
       if (hours) client.alertHours = hours;
       else delete client.alertHours;
     }
-    await writeJson(dirs.clientsFile, list);
+    await writeClients(list);
   });
   await applyRetention(id);
 }
@@ -190,7 +318,7 @@ export function regenerateToken(id) {
     const token = newToken();
     client.tokenHash = hashToken(token);
     client.tokenEnc = encryptToken(token);
-    await writeJson(dirs.clientsFile, list);
+    await writeClients(list);
     return token;
   });
 }
@@ -199,8 +327,8 @@ export function deleteClient(id) {
   return serialized(async () => {
     const list = await listClients();
     if (!list.some((c) => c.id === id)) throw new Error('Cliente não encontrado.');
-    for (const b of await listBackups(id)) if (b.bucket) await bucket.deleteObject(objectKey(id, b.file));
-    await writeJson(dirs.clientsFile, list.filter((c) => c.id !== id));
+    for (const b of await listBackups(id)) if (b.bucket) await deleteFromBucket(objectKey(id, b.file));
+    await writeClients(list.filter((c) => c.id !== id));
     await fsp.rm(clientDir(id), { recursive: true, force: true });
   });
 }
@@ -259,9 +387,10 @@ export async function listBackups(clientId) {
 export async function deleteBackup(clientId, file) {
   const p = backupPath(clientId, file);
   const meta = await readJson(p + META).catch(() => null);
-  if (meta?.bucket) await bucket.deleteObject(objectKey(clientId, file));
+  if (meta?.bucket) await deleteFromBucket(objectKey(clientId, file));
   await fsp.rm(p, { force: true });
   await fsp.rm(p + META, { force: true });
+  if (meta?.bucket) saveState();
 }
 
 // Mantém os últimos N backups válidos. Tudo que for mais antigo que o N-ésimo válido sai
@@ -302,15 +431,17 @@ export async function moveToBucket(clientId, file) {
   const meta = await readMeta(clientId, file);
   if (meta.bucket || !meta.sha256) return false;
   const { size } = await fsp.stat(p);
+  await checkOwner();
   await bucket.putFile(objectKey(clientId, file), p, size, meta.sha256);
   return serialized(async () => {
     const current = await readMeta(clientId, file).catch(() => null);
     if (!current) {
-      await bucket.deleteObject(objectKey(clientId, file));
+      await deleteFromBucket(objectKey(clientId, file));
       return false;
     }
     current.bucket = true;
     await writeMeta(clientId, file, current);
+    saveState();
     await fsp.rm(p, { force: true });
     return true;
   });

@@ -260,12 +260,14 @@ Two routes do not use the client token:
 | `404` | Upload not found (wrong id, another client's, already completed or discarded for inactivity) |
 | `409` | Wrong offset (the body has `{ offset }` with the right position), chunk already in progress, or incomplete upload on completion |
 | `413` | JSON body over 64 KB. If it shows up while sending chunks, the proxy is the one refusing (see Nginx above) |
+| `503` | Silo has no client list and is waiting for the choice in the dashboard, or another Silo took over the bucket (see [If the server is lost](#if-the-server-is-lost)). Try again later |
 | `507` | Silo disk is out of space |
 
 ## On-disk layout
 
 ```
 DATA_DIR/clientes.json                                clients, retention, hash and encrypted token
+DATA_DIR/instalacao.json                              this installation's identifier (only with a bucket)
 DATA_DIR/backups/<client>/<date>_<xxxx>__<name>       the backups
 DATA_DIR/backups/<client>/<...>.meta.json             original name, size, status and sha256
 DATA_DIR/tmp/<id>.part and <id>.json                  uploads in progress
@@ -277,7 +279,20 @@ With the `S3_*` variables set, each backup arrives on disk as usual, is verified
 
 When you turn the bucket on, backups already on disk are uploaded automatically, one at a time. If the bucket fails, the backup stays on disk and Silo retries every hour. The disk still needs room for the largest backup, since it passes through there before uploading. Use a key that can only reach this bucket. Uploads are a single request, accepted up to 5 GB on AWS and up to 50 GB on Oracle.
 
-To back up Silo itself, copy `DATA_DIR` and keep the `SESSION_SECRET` with it. Without the same secret, tokens keep working, but no longer show in the dashboard.
+#### If the server is lost
+
+With the bucket on, Silo also keeps its own list (clients, tokens as hash and encrypted, and the details of each backup already in the bucket) in `_silo/estado.json`, and updates it on every change. If saving fails, the dashboard warns you and Silo retries every hour.
+
+On a new server, use the same `S3_*` variables and the same `SESSION_SECRET` and open the dashboard. Without `clientes.json` on disk, Silo asks:
+
+- **Recover the list**: shows how many systems it has and when it was saved. The systems go back to sending with the same tokens.
+- **Start from scratch**: opens empty and keeps the old list in the bucket as `_silo/estado-<date>.json`.
+
+Until you choose, Silo writes nothing to the bucket, answers `503` to uploads (the helper retries for a few minutes) and `/status` answers `503` too. A new install with a bucket goes through the same screen.
+
+Each installation has its own identifier, in `DATA_DIR/instalacao.json` and in the list in the bucket. Choosing either option makes the new installation take over the bucket. If an old Silo is still running, it notices before writing, deleting or receiving a backup, stops on its own, answers `503` and warns you in the dashboard. Copying the whole `DATA_DIR` copies the identifier too: don't run two copies at the same time.
+
+Without a bucket, back up Silo itself by copying `DATA_DIR`. Either way, keep the `SESSION_SECRET`: without the same secret, tokens keep working but no longer show in the dashboard.
 
 ## Security
 

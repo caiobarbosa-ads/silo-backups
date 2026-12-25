@@ -1,40 +1,11 @@
-// Silo com bucket: um servidor S3 de mentira (em memória) confere o sha256 assinado de cada envio,
-// como o S3 de verdade faz.
+// Silo com bucket (o S3 de mentira está em bucket-falso.mjs).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-
-const objects = new Map();
-const fake = http.createServer(async (req, res) => {
-  if (!/^AWS4-HMAC-SHA256 Credential=chave\//.test(req.headers.authorization || '')) { res.writeHead(403); return res.end(); }
-  const key = decodeURIComponent(req.url.replace(/^\/silo\//, ''));
-  if (req.method === 'PUT') {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const body = Buffer.concat(chunks);
-    if (crypto.createHash('sha256').update(body).digest('hex') !== req.headers['x-amz-content-sha256']) {
-      res.writeHead(400); return res.end('<Error><Code>XAmzContentSHA256Mismatch</Code></Error>');
-    }
-    objects.set(key, body);
-    res.writeHead(200); return res.end();
-  }
-  if (req.method === 'DELETE') { objects.delete(key); res.writeHead(204); return res.end(); }
-  const body = objects.get(key);
-  if (!body) { res.writeHead(404); return res.end('<Error><Code>NoSuchKey</Code></Error>'); }
-  const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
-  if (m) {
-    const part = body.subarray(Number(m[1]), Number(m[2]) + 1);
-    res.writeHead(206, { 'content-length': part.length, 'content-range': `bytes ${m[1]}-${m[2]}/${body.length}` });
-    return res.end(part);
-  }
-  res.writeHead(200, { 'content-length': body.length });
-  res.end(body);
-});
-await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+import { fake, objects } from './bucket-falso.mjs';
 
 const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'silo-bucket-'));
 Object.assign(process.env, {
@@ -51,6 +22,7 @@ let server;
 let base;
 before(async () => {
   await store.init();
+  await store.startFromScratch();
   server = createServer();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;

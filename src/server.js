@@ -190,7 +190,22 @@ async function adminResumo() {
   };
 }
 
+function refuseIfStopped(res) {
+  if (!store.waiting && !store.displaced) return false;
+  res.setHeader('Retry-After', '60');
+  json(res, 503, {
+    error: store.waiting ? 'O Silo está esperando a recuperação da lista de clientes. Tente de novo mais tarde.'
+      : 'Outro Silo assumiu o lugar deste. Tente de novo mais tarde.',
+  });
+  return true;
+}
+
+// Atualiza store.displaced. Se o bucket não responder, vale o que já se sabia: bucket fora do ar não é outro Silo.
+const refreshOwner = () => store.checkOwner().catch(() => {});
+
 async function handleApi(req, res, url) {
+  // Antes do token: sem a lista, todo token pareceria inválido, e com 401 os sistemas desistem. 503 pede para tentar de novo.
+  if (refuseIfStopped(res)) return;
   if (url.pathname === '/api/admin/resumo') {
     if (!config.statusToken) return json(res, 404, { error: 'Rota não encontrada.' });
     if (req.method !== 'GET') return json(res, 405, { error: 'Use GET.' });
@@ -202,6 +217,11 @@ async function handleApi(req, res, url) {
 
   const p = url.pathname;
   let m;
+  // Aceitar um backup depois de perder o lugar faria o sistema achar que ele está guardado. Nos pedaços não confere.
+  if (!/^\/api\/uploads\/[a-f0-9]{32}$/.test(p)) {
+    await refreshOwner();
+    if (refuseIfStopped(res)) return;
+  }
   if (p === '/api/ping' && req.method === 'GET') {
     return json(res, 200, { ok: true, client: client.id, keep: client.keep, chunkSize: config.chunkSize });
   }
@@ -237,13 +257,29 @@ async function homeData() {
     });
   }
   clients.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  return { clients, disk: await store.diskUsage() };
+  return { clients, disk: await store.diskUsage(), stateError: store.stateError };
 }
 
 async function clientData(id) {
   const client = await store.getClient(id);
   if (!client) throw new HttpError(404, 'Cliente não encontrado.');
   return { client, token: store.readToken(client), backups: await store.listBackups(id), pending: await listPendingUploads(id), defaultAlertHours: config.alertHours };
+}
+
+// Falta a lista de clientes e há bucket: a única tela é a pergunta "recuperar ou começar do zero".
+async function handleRecovery(res, action, lang) {
+  try {
+    if (action) {
+      await action();
+      await resumeWork();
+      return redirect(res, '/');
+    }
+    const state = await store.readState();
+    return send(res, 200, ui.recoverPage({ state, secretChanged: state?.clients.some((c) => c.tokenEnc && !store.readToken(c)), lang }));
+  } catch (err) {
+    console.error('[lista]', err.message);
+    return send(res, 502, ui.recoverPage({ failure: err.message, lang }));
+  }
 }
 
 async function handlePanel(req, res, url) {
@@ -282,6 +318,13 @@ async function handlePanel(req, res, url) {
   if (method === 'POST' && !sameOrigin(req)) return send(res, 403, ui.errorPage(403, 'Origem não permitida.', lang));
 
   if (p === '/logout' && method === 'POST') return redirect(res, '/login', { 'Set-Cookie': auth.clearCookie() });
+
+  const action = method === 'POST' && { '/lista/recuperar': store.recoverState, '/lista/zerar': store.startFromScratch }[p];
+  if (action) return handleRecovery(res, action, lang); // sem nada pendente (clique duplo), as ações não fazem nada
+  if (store.waiting) return p === '/' && method === 'GET' ? handleRecovery(res, null, lang) : redirect(res, '/');
+
+  if (p === '/' || method === 'POST') await refreshOwner();
+  if (store.displaced) return p === '/' && method === 'GET' ? send(res, 200, ui.displacedPage({ savedAt: store.displaced, lang })) : redirect(res, '/');
 
   if (p === '/' && method === 'GET') return send(res, 200, ui.homePage({ ...(await homeData()), lang }));
 
@@ -372,6 +415,7 @@ export function createServer() {
       // Para monitor externo (Uptime Kuma, UptimeRobot…): 503 se algum cliente atrasou ou mandou
       // backup corrompido. Público, então só diz quantos; os nomes aparecem no painel.
       if (url.pathname === '/status' && (req.method === 'GET' || req.method === 'HEAD')) {
+        if (store.waiting || store.displaced) return json(res, 503, { ok: false, problemas: 0 });
         const problemas = (await homeData()).clients.filter((c) => c.problem).length;
         return json(res, problemas ? 503 : 200, { ok: !problemas, problemas });
       }
@@ -396,15 +440,20 @@ export function createServer() {
   return server;
 }
 
+async function resumeWork() {
+  await resumePendingVerifications();
+  await enqueuePendingMoves();
+}
+
 export async function start() {
   validateConfig();
   await store.init();
-  await resumePendingVerifications();
   await cleanupStaleUploads();
-  await enqueuePendingMoves();
+  await resumeWork();
   setInterval(() => {
     cleanupStaleUploads().catch((e) => console.error(e));
     enqueuePendingMoves().catch((e) => console.error(e));
+    store.saveState();
   }, 3600_000).unref();
   const server = createServer();
   server.listen(config.port, () => console.log(`Silo ouvindo na porta ${config.port} (dados em ${config.dataDir})`));

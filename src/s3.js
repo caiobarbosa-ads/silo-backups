@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import { text } from 'node:stream/consumers';
 import { config } from './config.js';
 
 const EMPTY_SHA = crypto.createHash('sha256').update('').digest('hex');
@@ -36,28 +37,29 @@ export function signRequest({ method, host, path, headers = {}, payloadHash, reg
 }
 
 // Faz a requisição e devolve a resposta (stream). Status fora de 2xx vira erro, exceto os de `accept`.
-function request(method, key, { headers = {}, payloadHash = EMPTY_SHA, body, accept = [] } = {}) {
+function request(method, key, { headers = {}, payloadHash = EMPTY_SHA, body, accept = [], timeout } = {}) {
   const { endpoint, bucket, region, accessKeyId, secretAccessKey } = config.s3;
   const url = new URL(endpoint);
   const path = `${url.pathname.replace(/\/+$/, '')}/${encodeSegment(bucket)}/${key.split('/').map(encodeSegment).join('/')}`;
   const signed = signRequest({ method, host: url.host, path, headers, payloadHash, region, accessKeyId, secretAccessKey });
   const lib = url.protocol === 'http:' ? http : https;
   return new Promise((resolve, reject) => {
-    const req = lib.request({ method, hostname: url.hostname, port: url.port, path, headers: signed }, (res) => {
+    const req = lib.request({ method, hostname: url.hostname, port: url.port, path, headers: signed, timeout }, (res) => {
       if ((res.statusCode >= 200 && res.statusCode < 300) || accept.includes(res.statusCode)) return resolve(res);
-      let text = '';
+      let reply = '';
       res.setEncoding('utf8');
-      res.on('data', (d) => { if (text.length < 500) text += d; });
+      res.on('data', (d) => { if (reply.length < 500) reply += d; });
       res.on('end', () => {
-        const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1] || '';
-        reject(new Error(`bucket respondeu ${res.statusCode} ${code} em ${method} ${key}`.trim()));
+        const code = /<Code>([^<]+)<\/Code>/.exec(reply)?.[1] || '';
+        reject(Object.assign(new Error(`bucket respondeu ${res.statusCode} ${code} em ${method} ${key}`), { code }));
       });
     });
-    req.on('error', reject);
-    if (body) {
+    req.on('timeout', () => req.destroy(new Error(`bucket não respondeu em ${timeout / 1000} s`)));
+    req.on('error', (err) => reject(err.message ? err : new Error(err.code))); // conexão recusada vem sem mensagem
+    if (body?.pipe) {
       body.on('error', (err) => req.destroy(err));
       body.pipe(req);
-    } else req.end();
+    } else req.end(body);
   });
 }
 
@@ -76,6 +78,27 @@ export async function putFile(key, filePath, size, sha) {
 // GET ou HEAD repassando o Range; 416 volta para o navegador como está.
 export function getObject(key, { method = 'GET', range } = {}) {
   return request(method, key, { headers: range ? { range } : {}, accept: [416] });
+}
+
+// Textos pequenos (a lista do Silo). Com limite de tempo, para a tela não ficar esperando um bucket mudo.
+const TEXT_TIMEOUT = 15_000;
+
+export async function putText(key, body) {
+  const res = await request('PUT', key, {
+    headers: { 'content-length': String(Buffer.byteLength(body)), 'content-type': 'application/json' },
+    payloadHash: sha256(body), body, timeout: TEXT_TIMEOUT,
+  });
+  res.resume();
+}
+
+// null só quando o bucket afirma que o objeto não existe. Bucket errado também é 404 (NoSuchBucket) e continua sendo erro.
+export async function getText(key) {
+  try {
+    return await text(await request('GET', key, { timeout: TEXT_TIMEOUT }));
+  } catch (err) {
+    if (err.code === 'NoSuchKey') return null;
+    throw err;
+  }
 }
 
 export async function deleteObject(key) {

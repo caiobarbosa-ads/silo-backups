@@ -111,7 +111,7 @@ main{max-width:calc(1200px + 2 * var(--margin));margin:0 auto;padding:96px var(-
 .hero .eyebrow{margin-bottom:12px}
 .hero a.eyebrow{display:inline-flex;align-items:center;min-height:44px;margin:-12px 0 0;transition:color var(--dur-fast) var(--ease-apple)}
 .hero a.eyebrow:hover{color:var(--text)}
-.hero .lead{margin-top:16px;max-width:760px;color:var(--text-muted);font-size:clamp(19px,.5vw + 16px,24px);line-height:1.35;letter-spacing:-.016em}
+.hero .lead{text-wrap:pretty;margin-top:16px;max-width:760px;color:var(--text-muted);font-size:clamp(19px,.5vw + 16px,24px);line-height:1.35;letter-spacing:-.016em}
 
 .bento{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:64px}
 .tile{background:var(--surface);box-shadow:var(--shadow-card);border-radius:var(--radius-md);padding:32px;display:flex;flex-direction:column;min-height:220px}
@@ -127,6 +127,8 @@ main{max-width:calc(1200px + 2 * var(--margin));margin:0 auto;padding:96px var(-
 .card+.card{margin-top:24px}
 .card>*+*{margin-top:24px}
 .card.flush{padding:8px 32px}
+.hero+.choice{margin-top:64px}.alert+.choice{margin-top:24px}
+.choice .row>div{flex:1 1 380px}.choice p{margin-top:8px;max-width:640px;text-wrap:pretty}.choice pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{padding:40px 0;text-align:center;color:var(--text-muted)}
 
 table{width:100%;border-collapse:collapse;text-align:left}
@@ -208,7 +210,8 @@ details[open] summary::after{transform:rotate(90deg)}
   table.stack .c-bar{flex-basis:100%;width:auto!important;padding:4px 0!important}
   table.stack .c-end{margin-left:auto}
   .fields>label{flex:1 1 100%!important;width:auto!important}
-  .fields>.btn,.section-h .btn{width:100%}
+  .fields>.btn,.section-h .btn,.choice form,.choice .btn{width:100%}
+  .hero+.choice{margin-top:40px}.choice .row>div{flex-basis:100%}
 }
 `;
 
@@ -269,7 +272,49 @@ ${foot()}
 </main>`, { loggedIn: false });
 }
 
-export function homePage({ clients, disk, error, lang = 'pt' }) {
+// Sem a lista de clientes no disco e com bucket. failure: não deu para ler o bucket; state null: o bucket não tem lista.
+export function recoverPage({ state, secretChanged, failure, lang = 'pt' }) {
+  L = lang;
+  const waitingNote = t('Até você escolher, o Silo não grava nada no bucket e pede aos sistemas que tentem de novo mais tarde.');
+  if (failure) {
+    return layout(t('Recuperar a lista'), `
+${hero(t('Não deu para ler o bucket'), { lead: t('O Silo está sem a lista de clientes e não conseguiu ver se há uma cópia no bucket. Nada foi alterado. Confira o bucket e as variáveis {vars} e tente de novo.', { vars: '<span class="mono">S3_*</span>' }) })}
+<div class="card choice"><a class="btn" href="/">${t('Tentar de novo')}</a>
+<pre>${esc(t(failure))}</pre></div>`);
+  }
+  const scratch = (cls) => `<form method="post" action="/lista/zerar"${state ? ` data-confirm="${t('Começar com a lista vazia? Os sistemas de hoje param de conseguir enviar.')}"` : ''}><button class="btn ${cls}" type="submit">${t('Começar do zero')}</button></form>`;
+  if (!state) {
+    return layout(t('Recuperar a lista'), `
+${hero(t('Nenhuma lista no bucket'), { lead: t('O bucket respondeu e não tem uma lista de clientes guardada. {note}', { note: waitingNote }) })}
+<div class="card choice"><div class="row spread"><div><h2>${t('Primeira instalação?')}</h2><p class="t2">${t('Comece do zero. Se você esperava encontrar uma lista, confira antes se o {bucket} é o certo.', { bucket: '<span class="mono">S3_BUCKET</span>' })}</p></div>${scratch('')}</div></div>`);
+  }
+  const n = state.clients.length;
+  const backups = Object.values(state.backups).flat().length;
+  return layout(t('Recuperar a lista'), `
+${hero(t('Recuperar a lista?'), { lead: t('Este servidor está sem a lista de clientes, mas o bucket tem uma cópia. {note}', { note: waitingNote }) })}
+${secretChanged ? `<div class="alert"><strong>${t('O {secret} é diferente do antigo.', { secret: '<span class="mono">SESSION_SECRET</span>' })}</strong> ${t('Os envios funcionam, mas o painel não consegue mostrar os tokens. Para vê-los, volte o valor antigo e reinicie o Silo.')}</div>` : ''}
+<div class="card choice"><div class="row spread"><div><h2>${n === 1 ? t('1 sistema') : t('{n} sistemas', { n })}</h2>
+<p>${t('Lista salva em {date} ({ago})', { date: `<strong class="num">${formatDate(state.savedAt)}</strong>`, ago: ago(state.savedAt) })}</p>
+<p class="t2">${t('Traz de volta os sistemas, os tokens e os backups guardados ({n}). Os envios voltam sozinhos.', { n: backups })}</p></div>
+<form method="post" action="/lista/recuperar"><button class="btn" type="submit">${t('Recuperar a lista')}</button></form></div></div>
+<div class="card choice"><div class="row spread"><div><h3>${t('Começar do zero')}</h3>
+<p class="t2">${t('O Silo abre vazio e cada sistema precisa de um token novo. A lista antiga continua no bucket, com outro nome.')}</p></div>${scratch('sec')}</div></div>
+<p class="t2 small" style="margin-top:24px">${t('Se outro Silo ainda usa este bucket, ele para sozinho quando você escolher.')}</p>`);
+}
+
+// Outro Silo assumiu o bucket: esta instalação parou.
+export function displacedPage({ savedAt, lang = 'pt' }) {
+  L = lang;
+  return layout(t('Outro Silo assumiu'), `
+${hero(t('Outro Silo assumiu'), { lead: t('Esta instalação parou sozinha: não grava nem apaga nada no bucket e pede aos sistemas que tentem de novo mais tarde.') })}
+<div class="card choice"><h2>${t('O que fazer')}</h2>
+<p>${t('O outro Silo salvou a lista em {date} ({ago}).', { date: `<strong class="num">${formatDate(savedAt)}</strong>`, ago: ago(savedAt) })}</p>
+<p><strong>${t('Se a troca foi de propósito:')}</strong> ${t('confira se o domínio já aponta para o Silo novo e desligue este.')}</p>
+<p><strong>${t('Se este deveria continuar:')}</strong> ${t('desligue o outro, renomeie o {file} deste servidor e reinicie. O painel vai oferecer Recuperar a lista.', { file: '<span class="mono">clientes.json</span>' })}</p>
+<a class="btn sec" href="/">${t('Conferir de novo')}</a></div>`);
+}
+
+export function homePage({ clients, disk, stateError, error, lang = 'pt' }) {
   L = lang;
   const used = disk ? disk.total - disk.free : 0;
   const pct = disk && disk.total ? Math.round((used / disk.total) * 100) : 0;
@@ -285,6 +330,7 @@ export function homePage({ clients, disk, error, lang = 'pt' }) {
   return layout(t('Clientes'), `
 ${hero(t('Clientes'), { lead: t('Os backups de cada sistema chegam aqui, são conferidos e ficam guardados.') })}
 ${error ? `<div class="alert">${esc(t(error))}</div>` : ''}
+${stateError ? `<div class="alert"><strong>${t('A lista de clientes não está sendo salva no bucket.')}</strong> ${t('O Silo tenta de novo a cada hora e a cada mudança.')} <span class="mono small">${esc(stateError)}</span></div>` : ''}
 ${alerts.map((c) => `<div class="alert"><a href="/clientes/${esc(c.id)}">${esc(c.name)}</a>: ${esc(t(c.problem))}.</div>`).join('')}
 <div class="bento rise">
 ${tile(t('Clientes'), clients.length, alerts.length ? t('{n} em alerta', { n: alerts.length }) : t('Todos em dia'))}
