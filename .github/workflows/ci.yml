@@ -95,7 +95,7 @@ jobs:
   navegadores:
     name: Navegadores · Chromium, Firefox e WebKit
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # baixar os navegadores já levou 11 minutos num dia de servidor lento
     steps:
       - name: Baixa o código
         uses: actions/checkout@v7
