@@ -2,12 +2,14 @@
 // Uso: npm run e2e                                  (servidor com o Node desta máquina)
 //      E2E_DOCKER=<imagem> npm run e2e              (servidor dentro do contêiner Docker)
 //      E2E_URL=https://localhost E2E_CHUNK_MB=16    (tudo passa por um proxy com HTTPS na frente da porta 3917)
+//      E2E_S3=http://127.0.0.1:8333                 (backups num bucket do SeaweedFS com test/s3/seaweedfs.json)
 import { spawn, execFileSync } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { enviarBackup } from '../cliente/enviar-backup.mjs';
+import { signRequest } from '../src/s3.js';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const IMAGE = process.env.E2E_DOCKER || '';
@@ -15,11 +17,13 @@ const DATA = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-e2e-dados-'));
 const SRC = await fsp.mkdtemp(path.join(os.tmpdir(), 'silo-e2e-origem-'));
 const PORT = 3917;
 const PROXY = process.env.E2E_URL || '';
+const S3 = process.env.E2E_S3 || '';
 const BASE = PROXY || `http://127.0.0.1:${PORT}`;
 const MB = Number(process.env.E2E_CHUNK_MB || 1) * 1024 * 1024; // tamanho do pedaço: os arquivos crescem junto
 const PASS = 'senha-de-teste-e2e';
 const ENV = { DATA_DIR: DATA, ADMIN_PASSWORD: PASS, SESSION_SECRET: 'x'.repeat(64), CHUNK_SIZE_MB: String(MB / 1048576), ALERT_HOURS: '26',
-  ...(PROXY && { TRUST_PROXY: '1', PUBLIC_URL: PROXY }) };
+  ...(PROXY && { TRUST_PROXY: '1', PUBLIC_URL: PROXY }),
+  ...(S3 && { S3_ENDPOINT: S3, S3_BUCKET: 'silo', S3_ACCESS_KEY_ID: 'silo', S3_SECRET_ACCESS_KEY: 'segredo-silo' }) };
 
 const results = [];
 const check = (name, ok, extra = '') => { results.push({ name, ok }); console.log(`${ok ? 'OK    ' : 'FALHOU'} ${name}${extra ? ` (${extra})` : ''}`); };
@@ -76,6 +80,20 @@ async function waitVerified(id, n) {
   return metas(id);
 }
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+// Cria o bucket com a chave de administrador, esperando o servidor S3 ligar.
+async function createBucket() {
+  let last;
+  for (let i = 0; i < 60; i++) {
+    const { host, ...headers } = signRequest({ method: 'PUT', host: new URL(S3).host, path: '/silo', payloadHash: sha(''), region: 'us-east-1', accessKeyId: 'admin', secretAccessKey: 'segredo-admin' });
+    try {
+      const r = await fetch(`${S3}/silo`, { method: 'PUT', headers });
+      if (r.ok) return;
+      last = `HTTP ${r.status}`;
+    } catch (err) { last = err.message; }
+    await sleep(1000);
+  }
+  throw new Error(`não deu para criar o bucket: ${last}`);
+}
 
 console.log(IMAGE ? `Servidor: contêiner Docker da imagem ${IMAGE}` : `Servidor: Node ${process.version} em ${process.platform}`);
 if (PROXY) console.log(`Acesso pelo proxy em ${PROXY}, pedaços de ${MB / 1048576} MB`);
@@ -83,9 +101,14 @@ if (PROXY) console.log(`Acesso pelo proxy em ${PROXY}, pedaços de ${MB / 104857
 const ptLeaks = (html) => [...new Set(html.replace(/<nav class="langs"[\s\S]*?<\/nav>/, '').replace(/<[^>]+>/g, ' ')
   .match(/[^\s"'(]*[ãõçâêôÃÕÇÂÊÔ][^\s"'),.:]*/g) || [])];
 try {
+  if (S3) await createBucket();
   await startServer();
   await login();
   check('login com a senha abre o painel', (await panel('/')).status === 200);
+  if (S3) {
+    check('bucket sem lista: o painel pergunta antes de começar', (await (await panel('/')).text()).includes('/lista/zerar'));
+    await panel('/lista/zerar', { method: 'POST' });
+  }
 
   // 1. Envio em pedaços com o helper, sha256 conferido.
   const a = await createClient('Loja Virtual', 2);
@@ -172,6 +195,26 @@ try {
   check('nenhum texto em português nas páginas em inglês e espanhol', detects && leaks.length === 0, detects ? leaks.slice(0, 8).join(' | ') : 'detector não achou nada nem em português');
 
   check('helper público em /cliente/enviar-backup.mjs', (await fetch(`${BASE}/cliente/enviar-backup.mjs`)).status === 200);
+
+  // Só com bucket: os arquivos saem do disco e, perdido o servidor, tudo volta do bucket.
+  if (S3) {
+    const onDisk = async () => (await fsp.readdir(path.join(DATA, 'backups', a.id))).filter((f) => !f.endsWith('.meta.json'));
+    for (let i = 0; i < 100 && (await metas(a.id)).some((x) => x.status === 'ok' && !x.bucket); i++) await sleep(100);
+    const left = await onDisk();
+    const dois = (await metas(a.id)).find((x) => x.originalName === 'dois.txt');
+    check('backups válidos estão no bucket e saíram do disco', dois.bucket === true && !left.includes(dois.file), left.join(', '));
+    await sleep(3000); // a lista é salva em segundo plano
+    await stopServer();
+    for (const f of await fsp.readdir(DATA)) await fsp.rm(path.join(DATA, f), { recursive: true, force: true });
+    await startServer();
+    const ping = async () => (await fetch(`${BASE}/api/ping`, { headers: { authorization: `Bearer ${a.token}` } })).status;
+    const before = await ping();
+    const ask = (await (await panel('/')).text()).includes('/lista/recuperar');
+    await panel('/lista/recuperar', { method: 'POST' });
+    check('servidor perdido: recusa com 503, recupera a lista e aceita o token antigo', before === 503 && ask && await ping() === 200);
+    const back = await panel(`/clientes/${a.id}/arquivos/${encodeURIComponent(dois.file)}`, { headers: { range: 'bytes=1-2' } });
+    check('backup de antes da perda baixa do bucket, com Range', back.status === 206 && await back.text() === 'oi');
+  }
 
   // 11. Limite de login: 10 erros e a 11ª tentativa é bloqueada.
   let last;

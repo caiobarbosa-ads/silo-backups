@@ -1,4 +1,4 @@
-name: Testes
+name: CI
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 # Um envio novo na mesma branch substitui a rodada antiga, que ainda estava rodando.
 concurrency:
-  group: testes-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -19,11 +19,12 @@ jobs:
   node:
     name: Node ${{ matrix.node }} · ${{ matrix.sistema }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [22, 24]
+        node: [22, 24, 26]
         include:
           - os: ubuntu-latest
             sistema: Linux
@@ -47,6 +48,7 @@ jobs:
   docker:
     name: Docker Compose
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Baixa o código
         uses: actions/checkout@v7
@@ -93,6 +95,7 @@ jobs:
   navegadores:
     name: Navegadores · Chromium, Firefox e WebKit
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # baixar os navegadores já levou 11 minutos num dia de servidor lento
     steps:
       - name: Baixa o código
         uses: actions/checkout@v7
@@ -107,11 +110,34 @@ jobs:
       - name: Painel no computador e no celular, com acessibilidade
         run: npm run navegadores
 
+  # Backups num bucket de um servidor S3 de verdade, com uma chave que só lê e grava nesse bucket.
+  s3:
+    name: Bucket S3 · SeaweedFS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@v7
+      - name: Instala o Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Sobe o SeaweedFS
+        run: docker run -d --name s3 -p 127.0.0.1:8333:8333 -v "$PWD/test/s3/seaweedfs.json:/s3.json:ro" chrislusf/seaweedfs:4.59 server -ip.bind=0.0.0.0 -s3 -s3.config=/s3.json
+      - name: Ponta a ponta com o bucket, perda do servidor e recuperação da lista
+        env:
+          E2E_S3: http://127.0.0.1:8333
+        run: npm run e2e
+      - name: Logs do SeaweedFS
+        if: failure()
+        run: docker logs --tail 100 s3
+
   # Ponta a ponta pela internet "de verdade": HTTPS num proxy na frente do contêiner, com as configurações do README
   # e pedaços de 16 MB (o padrão), como numa VPS.
   proxy:
     name: HTTPS · ${{ matrix.nome }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

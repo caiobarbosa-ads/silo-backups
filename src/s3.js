@@ -51,7 +51,7 @@ function request(method, key, { headers = {}, payloadHash = EMPTY_SHA, body, acc
       res.on('data', (d) => { if (reply.length < 500) reply += d; });
       res.on('end', () => {
         const code = /<Code>([^<]+)<\/Code>/.exec(reply)?.[1] || '';
-        reject(Object.assign(new Error(`bucket respondeu ${res.statusCode} ${code} em ${method} ${key}`), { code }));
+        reject(Object.assign(new Error(`bucket respondeu ${res.statusCode} ${code} em ${method} ${key}`), { code, reply }));
       });
     });
     req.on('timeout', () => req.destroy(new Error(`bucket não respondeu em ${timeout / 1000} s`)));
@@ -91,13 +91,37 @@ export async function putText(key, body) {
   res.resume();
 }
 
-// null só quando o bucket afirma que o objeto não existe. Bucket errado também é 404 (NoSuchBucket) e continua sendo erro.
+const readText = async (key) => text(await request('GET', key, { timeout: TEXT_TIMEOUT }));
+
+// null só quando o objeto não existe. Bucket errado também é 404 (NoSuchBucket) e continua sendo erro.
 export async function getText(key) {
   try {
-    return await text(await request('GET', key, { timeout: TEXT_TIMEOUT }));
+    return await readText(key);
   } catch (err) {
     if (err.code === 'NoSuchKey') return null;
-    throw err;
+    if (err.code !== 'AccessDenied' || err.reply.includes('kms:') || !await canReadNextTo(key)) throw err;
+    // A chave lê ali. Se este objeto continua negado, é porque não existe.
+    return readText(key).catch((again) => {
+      if (['AccessDenied', 'NoSuchKey'].includes(again.code)) return null;
+      throw again;
+    });
+  }
+}
+
+// Sem s3:ListBucket, a AWS responde 403 AccessDenied, e não 404, para um objeto que não existe. Para não confundir
+// com uma chave que não pode ler, grava um arquivo de teste na mesma pasta e lê de volta.
+// shortcut: uma política que negue só aquele objeto passaria por "não existe"; se a gravação condicional
+// (If-None-Match) valer em todos os provedores, trocar por ela.
+async function canReadNextTo(key) {
+  const probe = `${key}.teste-${crypto.randomUUID()}`;
+  try {
+    await putText(probe, '{}');
+    await readText(probe);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await deleteObject(probe).catch(() => {});
   }
 }
 

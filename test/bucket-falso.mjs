@@ -1,12 +1,13 @@
 // Um servidor S3 de mentira (em memória) que confere o sha256 assinado de cada envio, como o S3 de verdade faz.
-// fail.with = (req, res) => ... responde no lugar dele, para simular falhas.
+// fail.with = (req, res) => ... responde no lugar dele, para simular falhas. Devolver false deixa a requisição seguir.
+// fail.noList = true imita a AWS com uma chave sem s3:ListBucket: arquivo que não existe responde 403, não 404.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
-export const fail = { with: null };
+export const fail = { with: null, noList: false };
 export const objects = new Map();
 export const fake = http.createServer(async (req, res) => {
-  if (fail.with) return fail.with(req, res);
+  if (fail.with && fail.with(req, res) !== false) return;
   if (!/^AWS4-HMAC-SHA256 Credential=chave\//.test(req.headers.authorization || '')) { res.writeHead(403); return res.end(); }
   const key = decodeURIComponent(req.url.replace(/^\/silo\//, ''));
   if (req.method === 'PUT') {
@@ -21,6 +22,7 @@ export const fake = http.createServer(async (req, res) => {
   }
   if (req.method === 'DELETE') { objects.delete(key); res.writeHead(204); return res.end(); }
   const body = objects.get(key);
+  if (!body && fail.noList) { res.writeHead(403); return res.end('<Error><Code>AccessDenied</Code></Error>'); }
   if (!body) { res.writeHead(404); return res.end('<Error><Code>NoSuchKey</Code></Error>'); }
   const m = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
   if (m) {

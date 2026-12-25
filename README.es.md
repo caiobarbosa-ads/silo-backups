@@ -2,7 +2,7 @@
 
 [English](README.md) · [Português](README.pt-BR.md) · **Español**
 
-[![Pruebas](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml)
+[![CI](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/ci.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
 ![Panel de Silo con la lista de clientes, alertas y uso del disco](docs/img/es/painel.png)
@@ -277,7 +277,7 @@ DATA_DIR/tmp/<id>.part y <id>.json                    subidas en curso
 
 Con las variables `S3_*` definidas, cada backup llega al disco como siempre, se verifica y luego sube al bucket, en la ruta `<cliente>/<archivo>`. Después sale del disco: en el `DATA_DIR` quedan solo el `clientes.json` y los `.meta.json`. La subida firma el sha256 comprobado en la verificación, así que el bucket rechaza el archivo si cambia un solo byte en el camino. La retención y el botón de borrar lo eliminan del bucket, y la descarga en el panel viene del bucket.
 
-Al activar el bucket, los backups que ya estaban en el disco suben solos, uno por vez. Si el bucket falla, el backup queda en el disco y Silo lo intenta de nuevo cada hora. El disco todavía necesita espacio para el backup más grande, porque pasa por ahí antes de subir. Usa una clave que solo acceda a ese bucket. La subida se hace en una sola petición, aceptada hasta 5 GB en AWS y hasta 50 GB en Oracle.
+Al activar el bucket, los backups que ya estaban en el disco suben solos, uno por vez. Si el bucket falla, el backup queda en el disco y Silo lo intenta de nuevo cada hora. El disco todavía necesita espacio para el backup más grande, porque pasa por ahí antes de subir. Usa una clave que solo acceda a ese bucket. En AWS necesita `s3:PutObject`, `s3:GetObject` y `s3:DeleteObject`; `s3:ListBucket` es opcional (sin él, Silo graba, lee y borra un pequeño archivo de prueba en `_silo/` para saber si la lista de clientes existe). La subida se hace en una sola petición, aceptada hasta 5 GB en AWS y hasta 50 GB en Oracle.
 
 #### Si se pierde el servidor
 
