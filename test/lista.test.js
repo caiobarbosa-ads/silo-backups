@@ -30,7 +30,7 @@ before(async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-afterEach(() => { fail.with = null; config.sessionSecret = 'segredo-teste'; });
+afterEach(() => { fail.with = null; fail.noList = false; config.sessionSecret = 'segredo-teste'; });
 after(async () => {
   server.close();
   fake.close();
@@ -234,4 +234,59 @@ test('instalação que já existia (sem identificador) assume o bucket sem lista
   await until('lista salva', () => saved());
   assert.deepEqual(saved().clients, clients);
   assert.equal(saved().owner, JSON.parse(await fs.readFile(store.dirs.idFile, 'utf8')));
+});
+
+// Na AWS, sem s3:ListBucket, um arquivo que não existe responde 403 em vez de 404.
+const noProbeLeft = () => assert.deepEqual([...objects.keys()].filter((k) => k.includes('.teste-')), []);
+
+test('chave sem permissão de listar: quem vem da 1.4.0 continua mandando os backups ao bucket e a lista é criada', async () => {
+  const { id, token } = await clientWithBackups('Sem listar', 2, 1);
+  await until('lista parada', () => !store.stateError);
+  objects.delete(STATE);
+  fail.noList = true;
+  assert.equal((await put(token, 'novo.bin', crypto.randomBytes(200))).status, 201);
+  await until('verificação parada', verifyIdle);
+  assert.deepEqual((await store.listBackups(id)).map((b) => b.bucket), [true, true]);
+  await until('lista criada', () => saved()?.backups[id]?.length === 2);
+  assert.equal(store.stateError, null);
+  noProbeLeft();
+});
+
+test('chave sem permissão de listar: instalação nova mostra que não há lista e começa do zero', async () => {
+  await loseDisk();
+  objects.clear();
+  fail.noList = true;
+  assert.match((await panel('/')).html, /Nenhuma lista no bucket/);
+  assert.equal((await panel('/lista/zerar', { method: 'POST' })).status, 303);
+  assert.equal(store.waiting, false);
+  assert.deepEqual(saved().clients, []);
+  noProbeLeft();
+});
+
+test('acesso negado de verdade continua sendo erro e não toca na lista', async () => {
+  await store.createClient({ name: 'Não pode sumir', keep: 1 });
+  await until('lista salva', () => saved()?.clients.length === 1);
+  const list = objects.get(STATE);
+  await loseDisk();
+  const deny = (res) => { res.writeHead(403); res.end('<Error><Code>AccessDenied</Code></Error>'); };
+  const cases = {
+    'a chave não lê nada': (req, res) => (req.method === 'GET' ? deny(res) : false),
+    'a chave não faz nada': (req, res) => deny(res),
+    'falta a chave de criptografia': (req, res) => {
+      if (!req.url.endsWith(STATE) || req.method !== 'GET') return false;
+      res.writeHead(403);
+      res.end('<Error><Code>AccessDenied</Code><Message>User: x is not authorized to perform: kms:Decrypt</Message></Error>');
+    },
+  };
+  for (const [name, reply] of Object.entries(cases)) {
+    fail.with = reply;
+    await assert.rejects(store.readState(), /403 AccessDenied em GET _silo\/estado\.json/, name);
+    await assert.rejects(store.startFromScratch(), /403 AccessDenied/, name);
+    assert.equal(store.waiting, true, name);
+    assert.equal(objects.get(STATE), list, name);
+  }
+  noProbeLeft();
+  fail.with = null;
+  await store.recoverState();
+  assert.equal((await store.listClients())[0].name, 'Não pode sumir');
 });

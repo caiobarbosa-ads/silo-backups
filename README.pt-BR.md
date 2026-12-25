@@ -278,7 +278,7 @@ DATA_DIR/tmp/<id>.part e <id>.json                    uploads em andamento
 
 Com as variáveis `S3_*` definidas, cada backup chega no disco como sempre, é verificado e então sobe para o bucket, no caminho `<cliente>/<arquivo>`. Depois disso ele sai do disco: no `DATA_DIR` ficam só o `clientes.json` e os `.meta.json`. O envio assina o sha256 conferido na verificação, então o bucket recusa o arquivo se um byte mudar no caminho. A retenção e o botão de apagar removem do bucket, e o download no painel vem do bucket.
 
-Ao ligar o bucket, os backups que já estavam no disco sobem sozinhos, um por vez. Se o bucket falhar, o backup fica no disco e o Silo tenta de novo a cada hora. O disco ainda precisa de espaço para o maior backup, porque ele passa por lá antes de subir. Use uma chave que só acesse esse bucket. O envio é feito numa requisição só, aceita até 5 GB na AWS e até 50 GB na Oracle.
+Ao ligar o bucket, os backups que já estavam no disco sobem sozinhos, um por vez. Se o bucket falhar, o backup fica no disco e o Silo tenta de novo a cada hora. O disco ainda precisa de espaço para o maior backup, porque ele passa por lá antes de subir. Use uma chave que só acesse esse bucket. Na AWS, ela precisa de `s3:PutObject`, `s3:GetObject` e `s3:DeleteObject`; `s3:ListBucket` é opcional (sem ela, o Silo grava, lê e apaga um pequeno arquivo de teste em `_silo/` para saber se a lista de clientes existe). O envio é feito numa requisição só, aceita até 5 GB na AWS e até 50 GB na Oracle.
 
 #### Se o servidor for perdido
 

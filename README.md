@@ -277,7 +277,7 @@ DATA_DIR/tmp/<id>.part and <id>.json                  uploads in progress
 
 With the `S3_*` variables set, each backup arrives on disk as usual, is verified and then uploaded to the bucket, under `<client>/<file>`. After that it leaves the disk: `DATA_DIR` keeps only `clientes.json` and the `.meta.json` files. The upload signs the sha256 checked during verification, so the bucket refuses the file if a single byte changes on the way. Retention and the delete button remove it from the bucket, and dashboard downloads come from the bucket.
 
-When you turn the bucket on, backups already on disk are uploaded automatically, one at a time. If the bucket fails, the backup stays on disk and Silo retries every hour. The disk still needs room for the largest backup, since it passes through there before uploading. Use a key that can only reach this bucket. Uploads are a single request, accepted up to 5 GB on AWS and up to 50 GB on Oracle.
+When you turn the bucket on, backups already on disk are uploaded automatically, one at a time. If the bucket fails, the backup stays on disk and Silo retries every hour. The disk still needs room for the largest backup, since it passes through there before uploading. Use a key that can only reach this bucket. On AWS it needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject`; `s3:ListBucket` is optional (without it, Silo writes, reads and deletes a small test file in `_silo/` to tell whether the client list exists). Uploads are a single request, accepted up to 5 GB on AWS and up to 50 GB on Oracle.
 
 #### If the server is lost
 
