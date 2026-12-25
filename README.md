@@ -2,7 +2,7 @@
 
 **English** · [Português](README.pt-BR.md) · [Español](README.es.md)
 
-[![Tests](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml)
+[![CI](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/caiobarbosa-ads/silo-backups/actions/workflows/test.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![Silo dashboard with the client list, alerts and disk usage](docs/img/en/painel.png)

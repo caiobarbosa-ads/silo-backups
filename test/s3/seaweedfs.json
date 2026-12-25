@@ -1,0 +1,6 @@
+{
+  "identities": [
+    { "name": "admin", "credentials": [{ "accessKey": "admin", "secretKey": "segredo-admin" }], "actions": ["Admin", "Read", "Write", "List"] },
+    { "name": "silo", "credentials": [{ "accessKey": "silo", "secretKey": "segredo-silo" }], "actions": ["Read:silo", "Write:silo"] }
+  ]
+}

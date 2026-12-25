@@ -17,6 +17,6 @@ npm test
 npm run e2e
 ```
 
-GitHub Actions also runs the load test, three browsers and three HTTPS proxies on every pull request.
+GitHub Actions also runs the load test, three browsers, three HTTPS proxies and a real S3 server on every pull request.
 
 By contributing, you agree that your work is released under the [MIT License](LICENSE).
